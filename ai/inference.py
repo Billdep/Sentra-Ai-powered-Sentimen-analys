@@ -1,0 +1,162 @@
+"""
+Inference Module untuk Sentiment Analysis
+"""
+import os
+import joblib
+import numpy as np
+from typing import Dict, Optional, List
+
+from config import MODEL_PATH, VECTORIZER_PATH, LABEL_ENCODER_PATH
+from preprocessing import preprocess_text
+
+
+class SentimentPredictor:
+    """
+    Kelas untuk prediksi sentimen.
+    Singleton pattern untuk efisiensi memory.
+    """
+    _instance = None
+    
+    def __new__(cls):
+        if cls._instance is None:
+            cls._instance = super().__new__(cls)
+            cls._instance._initialized = False
+        return cls._instance
+    
+    def __init__(self):
+        if self._initialized:
+            return
+        
+        self.model = None
+        self.vectorizer = None
+        self.label_encoder = None
+        self._initialized = True
+    
+    def load_models(self):
+        """Load model, vectorizer, dan label encoder dari file."""
+        if self.model is not None:
+            return  # Already loaded
+        
+        if not os.path.exists(MODEL_PATH):
+            raise FileNotFoundError(
+                f"Model not found at {MODEL_PATH}. "
+                "Please run train.py first."
+            )
+        
+        print("Loading models...")
+        self.model = joblib.load(MODEL_PATH)
+        self.vectorizer = joblib.load(VECTORIZER_PATH)
+        self.label_encoder = joblib.load(LABEL_ENCODER_PATH)
+        print("Models loaded successfully!")
+    
+    def predict(self, text: str) -> Dict:
+        """
+        Prediksi sentimen untuk satu teks.
+        
+        Args:
+            text: Teks mentah (komentar/review)
+        
+        Returns:
+            Dict dengan:
+                - predicted_label: Label sentimen (Positive/Negative/Neutral)
+                - confidence_score: Skor kepercayaan (decision function)
+                - processed_text: Teks setelah preprocessing
+        """
+        self.load_models()
+        
+        # Preprocessing
+        processed = preprocess_text(
+            text, 
+            emoji_mode="sentiment", 
+            use_stemming=True
+        )
+        
+        # TF-IDF transform
+        text_tfidf = self.vectorizer.transform([processed])
+        
+        # Predict
+        prediction = self.model.predict(text_tfidf)[0]
+        label = self.label_encoder.inverse_transform([prediction])[0]
+        
+        # Decision function untuk confidence score
+        # LinearSVC menggunakan decision_function, bukan predict_proba
+        decision_scores = self.model.decision_function(text_tfidf)[0]
+        
+        # Untuk multi-class, ambil score tertinggi
+        if isinstance(decision_scores, np.ndarray):
+            confidence = float(np.max(decision_scores))
+            all_scores = {
+                self.label_encoder.inverse_transform([i])[0]: float(score)
+                for i, score in enumerate(decision_scores)
+            }
+        else:
+            # Binary classification
+            confidence = float(abs(decision_scores))
+            all_scores = {"score": confidence}
+        
+        return {
+            "predicted_label": label,
+            "confidence_score": confidence,
+            "all_scores": all_scores,
+            "processed_text": processed,
+            "original_text": text
+        }
+    
+    def predict_batch(self, texts: List[str]) -> List[Dict]:
+        """
+        Prediksi sentimen untuk multiple teks.
+        
+        Args:
+            texts: List of raw texts
+        
+        Returns:
+            List of prediction dicts
+        """
+        return [self.predict(text) for text in texts]
+
+
+# Convenience function
+def predict_sentiment(text: str) -> Dict:
+    """
+    Fungsi convenience untuk prediksi sentimen.
+    
+    Args:
+        text: Teks mentah
+    
+    Returns:
+        Dict dengan predicted_label, confidence_score, dll.
+    
+    Example:
+        >>> result = predict_sentiment("Produknya bagus banget!")
+        >>> print(result['predicted_label'])
+        'Positive'
+    """
+    predictor = SentimentPredictor()
+    return predictor.predict(text)
+
+
+# Contoh penggunaan
+if __name__ == "__main__":
+    # Test samples
+    test_texts = [
+        "Produknya bagus banget! Recommended 👍",
+        "Parah sih ini, kualitasnya jelek bgt 😤",
+        "Lumayan lah, sesuai harga",
+        "Worth it banget sih ini!",
+        "Kecewa berat, ga sesuai ekspektasi",
+        "So so aja, nothing special",
+        "Love it! Best purchase ever 💯",
+        "Scam! Uang hilang barang ga datang",
+    ]
+    
+    print("="*60)
+    print("SENTIMENT PREDICTION TEST")
+    print("="*60)
+    
+    for text in test_texts:
+        result = predict_sentiment(text)
+        print(f"\nText: {text}")
+        print(f"  Label: {result['predicted_label']}")
+        print(f"  Confidence: {result['confidence_score']:.4f}")
+        print(f"  Processed: {result['processed_text']}")
+
