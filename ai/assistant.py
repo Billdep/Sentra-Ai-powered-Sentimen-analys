@@ -63,7 +63,13 @@ OUTPUT FORMAT (STRICT JSON ONLY, no extra prose outside JSON):
   ],
   "suggested_follow_ups": [
     "<natural next question the user might ask in Indonesian>"
-  ]
+  ],
+  "suggested_action_plan": {
+    "title": "<short practical action plan title>",
+    "related_issue": "<issue category or empty string>",
+    "priority": "High",
+    "items": ["<concrete checklist step 1>", "<step 2>", "<step 3>", "<step 4>"]
+  }
 }"""
 
 
@@ -274,6 +280,8 @@ def chat_with_assistant(
     message: str,
     conversation_id: Optional[str] = None,
     context_run_id: Optional[int] = None,
+    entry_context: Optional[str] = None,
+    focus_issue: Optional[str] = None,
     api_key: Optional[str] = None,
     model: Optional[str] = None,
 ) -> Dict:
@@ -287,6 +295,11 @@ def chat_with_assistant(
     append_assistant_message(conv_id, "user", message)
 
     ctx = _build_business_context(brand_name, context_run_id=context_run_id)
+    if entry_context or focus_issue:
+        ctx["entry_focus"] = {
+            "entry_context": entry_context or "general",
+            "focus_issue": focus_issue or "",
+        }
     latest = ctx.get("latest_analysis")
     source_run_id = latest.get("run_id") if latest else None
     source_run_ts = latest.get("last_updated") if latest else None
@@ -305,7 +318,6 @@ def chat_with_assistant(
                     "content": f"REAL SENTRA BUSINESS CONTEXT JSON:\n{json.dumps(ctx, ensure_ascii=False)}",
                 },
             ]
-            # Sertakan riwayat percakapan terakhir (maks 6 pesan sebelumnya)
             for pm in prior_messages[-6:]:
                 chat_messages.append({"role": pm["role"], "content": pm["content"]})
             chat_messages.append({"role": "user", "content": message})
@@ -330,12 +342,24 @@ def chat_with_assistant(
     evidence = [str(x) for x in (parsed.get("evidence") or []) if str(x).strip()]
     recommendations = [str(x) for x in (parsed.get("recommendations") or []) if str(x).strip()]
     follow_ups = [str(x) for x in (parsed.get("suggested_follow_ups") or []) if str(x).strip()]
+    raw_plan = parsed.get("suggested_action_plan")
+    suggested_plan = None
+    if isinstance(raw_plan, dict) and raw_plan.get("title") and isinstance(raw_plan.get("items"), list):
+        plan_items = [str(x).strip() for x in raw_plan["items"] if str(x).strip()]
+        if plan_items:
+            suggested_plan = {
+                "title": str(raw_plan["title"]).strip(),
+                "related_issue": str(raw_plan.get("related_issue") or focus_issue or "").strip(),
+                "priority": raw_plan.get("priority") if raw_plan.get("priority") in ("High", "Medium", "Low") else "High",
+                "items": plan_items[:6],
+            }
 
     now_iso = datetime.now().isoformat()
     meta = {
         "evidence": evidence,
         "recommendations": recommendations,
         "suggested_follow_ups": follow_ups,
+        "suggested_action_plan": suggested_plan,
         "source_run_id": source_run_id,
         "source": source,
         "model": used_model,
@@ -349,6 +373,7 @@ def chat_with_assistant(
         "evidence": evidence,
         "recommendations": recommendations,
         "suggested_follow_ups": follow_ups,
+        "suggested_action_plan": suggested_plan,
         "source_run_id": source_run_id,
         "source_run_timestamp": source_run_ts,
         "is_ai_generated": True,

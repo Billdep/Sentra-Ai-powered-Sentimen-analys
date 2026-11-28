@@ -1,16 +1,16 @@
 """
-SENTRA - Sentiment Analysis REST API (v2.4.0)
-==============================================
-Mobile & Web Unified Backend:
+SENTRA Pulse - Sentiment Analysis & Closed-Loop Business Improvement API (v2.5.0)
+=================================================================================
+Unified Backend untuk SENTRA Pulse Android Mobile App & Web Dashboard:
 - 100% REAL DATA ONLY dari scraper paralel, TIDAK ADA demo fallback.
-- Multi-engine sentiment: hybrid (LinearSVC + LLM), indobert (Transformer), svm (LinearSVC lokal).
+- Closed-loop Business Improvement: Monitor -> Understand -> Act -> Measure.
+- Business Health Score (0-100), Pulse Home API, Issue Radar + Evidence Detail,
+  Clickable Insights (7/30/90d + run drilldown), Action Tracker + Before/After Impact.
+- Context-Aware AI Business Assistant (entry_context + suggested_action_plan) & Reply Generator.
+- Business Profiles CRUD (termasuk location) & Lightweight MVP Email/Password Auth.
 - Async Analysis Jobs (POST /analyze/jobs + GET /analyze/jobs/{job_id}) dengan real progress stages.
-- Business Profile CRUD (/brands) & Latest Snapshot (GET /history/latest) di SQLite.
-- AI Business Assistant kontekstual (POST /assistant/chat + multi-turn conversation history).
-- AI Customer Reply Generator (POST /assistant/reply) & PR Consultant (POST /pr_recommendation).
-- Automated Crisis Alerting (Webhook / Email SMTP) & Instagram Session/CSRF Rate Limiter Config.
 """
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import FastAPI, HTTPException, Header, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import List, Optional, Dict, Literal, Callable
@@ -45,8 +45,19 @@ from inference import SentimentPredictor
 from scraper import scrape_comments_with_status
 from pr_consultant import get_pr_recommendations, get_detailed_pr_strategy
 from assistant import chat_with_assistant, generate_customer_reply
+from pulse_engine import (
+    build_pulse_home,
+    build_issue_radar,
+    build_issue_detail,
+    build_insights_overview,
+    generate_ai_action_plan,
+    attach_plan_impact,
+)
 from database import (
     init_db,
+    create_user,
+    authenticate_user,
+    get_user_by_token,
     list_business_profiles,
     get_business_profile,
     upsert_business_profile,
@@ -57,6 +68,12 @@ from database import (
     get_analysis_runs,
     get_crisis_events,
     update_crisis_status,
+    create_action_plan,
+    list_action_plans,
+    get_action_plan,
+    update_action_plan,
+    toggle_action_plan_item,
+    delete_action_plan,
     get_alert_settings,
     upsert_alert_settings,
     get_alert_logs,
@@ -70,7 +87,7 @@ from database import (
 )
 from alerter import evaluate_and_dispatch_alerts
 
-# Initialize SQLite persistence immediately
+# Initialize SQLite persistence & additive migrations immediately
 init_db()
 
 
@@ -84,9 +101,9 @@ def _is_indobert_available() -> bool:
 
 # Initialize FastAPI
 app = FastAPI(
-    title="SENTRA - Sentiment Analysis & Business Intelligence API",
-    description="Backend REST API v2.4.0 untuk Web Dashboard & Android Native Mobile App.",
-    version="2.4.0",
+    title="SENTRA Pulse — Business Health & AI Assistant API",
+    description="Backend REST API v2.5.0 untuk SENTRA Pulse Android Mobile App & Web Dashboard.",
+    version="2.5.0",
 )
 
 # CORS Configuration
@@ -114,6 +131,20 @@ app.add_middleware(
 
 EngineType = Literal["hybrid", "svm", "indobert"]
 ReplyTone = Literal["empathetic", "formal", "friendly", "apologetic"]
+PriorityLevel = Literal["High", "Medium", "Low"]
+PlanStatus = Literal["Active", "Completed"]
+AssistantEntryContext = Literal["general", "home", "issue", "trend", "action_plan"]
+
+
+class AuthSignupRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=100)
+    email: str = Field(..., min_length=4, max_length=150)
+    password: str = Field(..., min_length=6, max_length=128)
+
+
+class AuthLoginRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=150)
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class PlatformConfig(BaseModel):
@@ -124,6 +155,7 @@ class PlatformConfig(BaseModel):
 class BusinessProfileRequest(BaseModel):
     brand_name: str = Field(..., min_length=1, max_length=100)
     industry: Optional[str] = Field(default="", max_length=100)
+    location: Optional[str] = Field(default="", max_length=150)
     positioning: Optional[str] = Field(default="", max_length=500)
     values: Optional[List[str]] = Field(default_factory=list, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default_factory=list, max_length=10)
@@ -133,6 +165,7 @@ class BusinessProfileRequest(BaseModel):
 
 class BusinessProfileUpdateRequest(BaseModel):
     industry: Optional[str] = Field(default=None, max_length=100)
+    location: Optional[str] = Field(default=None, max_length=150)
     positioning: Optional[str] = Field(default=None, max_length=500)
     values: Optional[List[str]] = Field(default=None, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default=None, max_length=10)
@@ -150,6 +183,34 @@ class AnalyzeRequest(BaseModel):
     brand_values: Optional[List[str]] = Field(default_factory=list, max_length=20)
     api_key: Optional[str] = Field(default=None, max_length=200)
     model: Optional[str] = Field(default=None, max_length=100)
+
+
+class ActionPlanCreateRequest(BaseModel):
+    brand_name: str = Field(..., min_length=1, max_length=100)
+    title: str = Field(..., min_length=1, max_length=200)
+    items: List[str] = Field(..., min_length=1, max_length=15)
+    related_issue: Optional[str] = Field(default="", max_length=150)
+    crisis_id: Optional[int] = Field(default=None, ge=1)
+    priority: PriorityLevel = Field(default="High")
+
+
+class ActionPlanGenerateRequest(BaseModel):
+    brand_name: str = Field(..., min_length=1, max_length=100)
+    issue: str = Field(..., min_length=1, max_length=150)
+    crisis_id: Optional[int] = Field(default=None, ge=1)
+    auto_save: bool = Field(default=False)
+    api_key: Optional[str] = Field(default=None, max_length=200)
+    model: Optional[str] = Field(default=None, max_length=100)
+
+
+class ActionPlanUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=200)
+    priority: Optional[PriorityLevel] = Field(default=None)
+    status: Optional[PlanStatus] = Field(default=None)
+
+
+class ActionPlanItemToggleRequest(BaseModel):
+    is_completed: bool
 
 
 class PRRecommendationRequest(BaseModel):
@@ -171,6 +232,8 @@ class AssistantChatRequest(BaseModel):
     message: str = Field(..., min_length=1, max_length=2000)
     conversation_id: Optional[str] = Field(default=None, max_length=100)
     context_run_id: Optional[int] = Field(default=None, ge=1)
+    entry_context: Optional[AssistantEntryContext] = Field(default="general")
+    focus_issue: Optional[str] = Field(default=None, max_length=150)
     api_key: Optional[str] = Field(default=None, max_length=200)
     model: Optional[str] = Field(default=None, max_length=100)
 
@@ -227,7 +290,6 @@ class BatchTextInput(BaseModel):
 
 
 def _persist_env_updates(updates: Dict[str, str]) -> None:
-    """Update key-value di ai/.env secara aman tanpa menghapus key lain."""
     existing_lines: List[str] = []
     if _ENV_PATH.exists():
         with open(_ENV_PATH, "r", encoding="utf-8") as f:
@@ -255,7 +317,6 @@ def _persist_env_updates(updates: Dict[str, str]) -> None:
 
 
 def _run_sentiment_engine(texts: List[str], requested_engine: str) -> tuple[List[Dict], str]:
-    """Jalankan prediksi batch sesuai engine yang dipilih dengan fallback aman."""
     engine = (requested_engine or "hybrid").lower()
 
     if engine == "indobert":
@@ -282,9 +343,7 @@ def _run_sentiment_engine(texts: List[str], requested_engine: str) -> tuple[List
 
 
 def detect_issue_label(text: str) -> str:
-    """Detect issue type dari teks komentar."""
     text_lower = text.lower()
-
     if any(kw in text_lower for kw in ["pengiriman", "kirim", "sampai", "lama", "telat", "ekspedisi", "kurir", "antri", "nunggu"]):
         return "Delivery & Wait Time Issues"
     if any(kw in text_lower for kw in ["cs", "respon", "chat", "bales", "hubungi", "pelayanan", "staff", "kasir", "waiter", "karyawan", "admin", "judes", "ramah"]):
@@ -299,7 +358,6 @@ def detect_issue_label(text: str) -> str:
         return "Packaging Issues"
     if any(kw in text_lower for kw in ["aplikasi", "app", "error", "bug", "server", "lemot", "gangguan", "login"]):
         return "Technical & App Issues"
-
     return "Customer Complaint"
 
 
@@ -343,14 +401,11 @@ def _execute_analysis_pipeline(
     request: AnalyzeRequest,
     progress_cb: Optional[Callable[[str, int, str], None]] = None,
 ) -> Dict:
-    """
-    Single Source of Truth pipeline analisis sentimen untuk /analyze dan /analyze/jobs.
-    """
+    """Single Source of Truth pipeline analisis sentimen untuk /analyze dan /analyze/jobs."""
     def _emit(stage: str, pct: int, msg: str):
         if progress_cb:
             progress_cb(stage, pct, msg)
 
-    # Hydrate defaults from saved business profile if platforms/context not passed
     saved_profile = get_business_profile(request.brand_name)
     platform_configs = [{"platform": p.platform, "url": p.url} for p in request.platforms]
     if not platform_configs and saved_profile and saved_profile.get("platforms"):
@@ -387,6 +442,7 @@ def _execute_analysis_pipeline(
                 "last_updated": datetime.now().isoformat(),
                 "alert_level": "Low",
                 "engine": request.engine,
+                "health_score": None,
             },
             "summary": {
                 "total_comments": 0,
@@ -423,7 +479,6 @@ def _execute_analysis_pipeline(
 
     # 2. Sentiment classification
     _emit("analyzing_sentiment", 65, f"Menganalisis sentimen {len(raw_comments)} komentar ({request.engine})...")
-    print(f"🤖 Analyzing {len(raw_comments)} real comments using engine='{request.engine}'...")
     raw_texts = [c["text"] for c in raw_comments]
     results, engine_used = _run_sentiment_engine(raw_texts, request.engine)
 
@@ -550,6 +605,7 @@ def _execute_analysis_pipeline(
         crisis_history=raw_crisis_history,
     )
     run_id = persisted["run_id"]
+    health_score = persisted["health_score"]
     persisted_crises = get_crisis_events(request.brand_name, limit=30)
 
     # 6. Automated Alerts
@@ -562,7 +618,7 @@ def _execute_analysis_pipeline(
     )
 
     # 7. AI PR Summary
-    _emit("generating_insights", 85, "Menyusun ringkasan bisnis & rekomendasi PR AI...")
+    _emit("generating_insights", 85, "Menyusun Business Pulse & rekomendasi AI...")
     negative_for_pr = [
         {
             "text": c["text"],
@@ -593,6 +649,7 @@ def _execute_analysis_pipeline(
             "last_updated": datetime.now().isoformat(),
             "alert_level": alert_level,
             "engine": engine_used,
+            "health_score": health_score,
         },
         "summary": summary_obj,
         "distribution_by_sentiment": [
@@ -631,7 +688,6 @@ def _execute_analysis_pipeline(
         },
     }
 
-    # Save full snapshot so Mobile Home & AI Business Assistant have immediate context
     save_run_snapshot(run_id, request.brand_name, final_payload)
     return final_payload
 
@@ -642,21 +698,22 @@ def _execute_analysis_pipeline(
 @app.get("/")
 async def root():
     return {
-        "message": "SENTRA - Sentiment Analysis & Business Intelligence API",
-        "version": "2.4.0",
-        "note": "100% REAL DATA ONLY. Ready for Web & Android Mobile App.",
+        "message": "SENTRA Pulse — Business Health & AI Assistant API",
+        "version": "2.5.0",
+        "note": "100% REAL DATA ONLY. Closed-loop Business Improvement API for SENTRA Pulse Mobile & Web.",
         "endpoints": {
             "health": "GET /health",
+            "auth": "POST /auth/signup, POST /auth/login, GET /auth/me",
+            "pulse_home": "GET /pulse/home?brand_name=...",
+            "pulse_issues": "GET /pulse/issues?brand_name=..., GET /pulse/issues/{crisis_id}",
+            "pulse_insights": "GET /pulse/insights?brand_name=...&days=30, GET /pulse/insights/run/{run_id}",
+            "action_plans": "GET/POST /action-plans, POST /action-plans/generate, PATCH/DELETE /action-plans/{plan_id}, PATCH /action-plans/{plan_id}/items/{item_id}",
             "brands": "GET/POST /brands, GET/PUT/DELETE /brands/{brand_name}",
             "analyze_sync": "POST /analyze",
             "analyze_async_jobs": "POST /analyze/jobs, GET /analyze/jobs/{job_id}, GET /analyze/jobs",
-            "assistant_chat": "POST /assistant/chat",
-            "assistant_conversations": "GET /assistant/conversations, GET/DELETE /assistant/conversations/{id}",
-            "assistant_reply": "POST /assistant/reply",
+            "assistant": "POST /assistant/chat, POST /assistant/reply, GET/DELETE /assistant/conversations",
             "pr_recommendation": "POST /pr_recommendation",
-            "history_latest": "GET /history/latest",
-            "history_runs": "GET /history/runs",
-            "history_crises": "GET /history/crises, PATCH /history/crises/{crisis_id}",
+            "history": "GET /history/latest, GET /history/runs, GET/PATCH /history/crises",
             "alerts": "GET/PUT /alerts/config, GET /alerts/logs, POST /alerts/test",
             "instagram_config": "GET/POST /config/instagram",
             "predict": "POST /predict_sentiment, POST /predict_batch",
@@ -678,11 +735,13 @@ async def health():
 
     return {
         "status": "healthy",
-        "version": "2.4.0",
+        "version": "2.5.0",
         "model_loaded": model_loaded,
         "indobert_available": indobert_ready,
         "available_engines": engines,
         "db_ready": True,
+        "pulse_enabled": True,
+        "action_tracker_enabled": True,
         "async_jobs_enabled": True,
         "assistant_enabled": True,
         "llm_configured": bool(os.getenv("LLM_API_KEY") or os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY")),
@@ -697,6 +756,200 @@ async def health():
         },
         "timestamp": datetime.now().isoformat(),
     }
+
+
+# ============ Lightweight MVP Auth Endpoints ============
+
+
+@app.post("/auth/signup", status_code=status.HTTP_201_CREATED)
+async def api_auth_signup(payload: AuthSignupRequest):
+    created = create_user(payload.name, payload.email, payload.password)
+    if not created:
+        raise HTTPException(status_code=409, detail="Email sudah terdaftar. Silakan login.")
+    return {"status": "ok", **created}
+
+
+@app.post("/auth/login")
+async def api_auth_login(payload: AuthLoginRequest):
+    session = authenticate_user(payload.email, payload.password)
+    if not session:
+        raise HTTPException(status_code=401, detail="Email atau password salah.")
+    return {"status": "ok", **session}
+
+
+@app.get("/auth/me")
+async def api_auth_me(authorization: Optional[str] = Header(default=None)):
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Header Authorization Bearer token diperlukan.")
+    token = authorization.split(" ", 1)[1].strip()
+    user = get_user_by_token(token)
+    if not user:
+        raise HTTPException(status_code=401, detail="Token tidak valid atau sudah kedaluwarsa.")
+    return {"status": "ok", "user": user}
+
+
+# ============ SENTRA PULSE CORE ENDPOINTS (Home, Issue Radar, Clickable Insights) ============
+
+
+@app.get("/pulse/home")
+async def api_pulse_home(brand_name: str = Query(..., min_length=1)):
+    """Layar Home SENTRA Pulse: Health Score (0-100), Needs Attention, Highlights, Recommended Action & Improvement Banner."""
+    return build_pulse_home(brand_name)
+
+
+@app.get("/pulse/issues")
+async def api_pulse_issues(
+    brand_name: str = Query(..., min_length=1),
+    severity: Optional[str] = Query(default=None),
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+):
+    """Layar Issue Radar dengan delta trend dibanding analisis sebelumnya."""
+    return build_issue_radar(brand_name, severity_filter=severity, status_filter=status_filter)
+
+
+@app.get("/pulse/issues/{crisis_id}")
+async def api_pulse_issue_detail(crisis_id: int):
+    """Layar Issue Detail lengkap: Why this matters, bukti komentar nyata, rekomendasi AI, & linked action plans."""
+    detail = build_issue_detail(crisis_id)
+    if not detail:
+        raise HTTPException(status_code=404, detail=f"Issue ID {crisis_id} tidak ditemukan.")
+    return detail
+
+
+@app.get("/pulse/insights")
+async def api_pulse_insights(
+    brand_name: str = Query(..., min_length=1),
+    days: int = Query(default=30, ge=1, le=365),
+):
+    """Layar Insights: filter 7/30/90 hari, clickable trend points, perbandingan periode, top topics & platform breakdown."""
+    return build_insights_overview(brand_name, days=days)
+
+
+@app.get("/pulse/insights/run/{run_id}")
+async def api_pulse_insight_run_detail(run_id: int):
+    """Drilldown saat user tap satu titik data di grafik tren Insights."""
+    snap = get_run_snapshot(run_id=run_id)
+    if not snap:
+        raise HTTPException(status_code=404, detail=f"Snapshot untuk run #{run_id} tidak ditemukan.")
+    neg_comments = [c for c in (snap.get("analyzed_comments") or []) if c.get("sentiment") == "Negative"]
+    return {
+        "run_id": run_id,
+        "meta": snap.get("meta"),
+        "summary": snap.get("summary"),
+        "platform_breakdown": snap.get("platform_breakdown", {}),
+        "negative_feedback": neg_comments,
+        "all_feedback": snap.get("analyzed_comments", []),
+        "top_issues": snap.get("crisis_history", []),
+        "ai_summary": snap.get("ai_summary"),
+    }
+
+
+# ============ ACTION TRACKER ENDPOINTS (Closed-Loop Retention) ============
+
+
+@app.get("/action-plans")
+async def api_list_action_plans(
+    brand_name: str = Query(..., min_length=1),
+    status_filter: Optional[str] = Query(default=None, alias="status"),
+):
+    """Daftar Action Plan lengkap dengan progress checklist & perbandingan Before/After terbaru."""
+    plans = list_action_plans(brand_name=brand_name, status_filter=status_filter)
+    runs = get_analysis_runs(brand_name=brand_name, limit=2)
+    latest_run = runs[-1] if runs else None
+    latest_snap = get_run_snapshot(brand_name, run_id=latest_run["id"]) if latest_run else None
+    enriched = [attach_plan_impact(p, latest_run, latest_snap) for p in plans]
+    return {"brand_name": brand_name, "action_plans": enriched}
+
+
+@app.post("/action-plans", status_code=status.HTTP_201_CREATED)
+async def api_create_action_plan(payload: ActionPlanCreateRequest):
+    """Simpan Action Plan baru beserta baseline metrics dari run terakhir untuk pengukuran Before/After."""
+    runs = get_analysis_runs(brand_name=payload.brand_name, limit=1)
+    latest_run = runs[-1] if runs else None
+    latest_snap = get_run_snapshot(payload.brand_name, run_id=latest_run["id"]) if latest_run else None
+
+    baseline_mentions = 0
+    if latest_snap and payload.related_issue:
+        for c in latest_snap.get("analyzed_comments") or []:
+            if c.get("sentiment") == "Negative" and (c.get("issue_label") or "") == payload.related_issue:
+                baseline_mentions += 1
+    elif latest_run:
+        baseline_mentions = latest_run["negative"]
+
+    plan = create_action_plan(
+        brand_name=payload.brand_name,
+        title=payload.title,
+        items=payload.items,
+        related_issue=payload.related_issue or "",
+        crisis_id=payload.crisis_id,
+        priority=payload.priority,
+        baseline_run_id=latest_run["id"] if latest_run else None,
+        baseline_mentions=baseline_mentions,
+        baseline_negative_pct=float(latest_run["negative_pct"]) if latest_run else 0.0,
+    )
+    return {"status": "ok", "action_plan": plan}
+
+
+@app.post("/action-plans/generate")
+async def api_generate_action_plan(payload: ActionPlanGenerateRequest):
+    """Generate checklist Action Plan menggunakan AI (opsional langsung simpan dengan auto_save=true)."""
+    generated = generate_ai_action_plan(
+        brand_name=payload.brand_name,
+        issue=payload.issue,
+        crisis_id=payload.crisis_id,
+        api_key=payload.api_key,
+        model=payload.model,
+    )
+    saved_plan = None
+    if payload.auto_save:
+        runs = get_analysis_runs(brand_name=payload.brand_name, limit=1)
+        latest_run = runs[-1] if runs else None
+        latest_snap = get_run_snapshot(payload.brand_name, run_id=latest_run["id"]) if latest_run else None
+        base_m = 0
+        if latest_snap:
+            for c in latest_snap.get("analyzed_comments") or []:
+                if c.get("sentiment") == "Negative" and (c.get("issue_label") or "") == payload.issue:
+                    base_m += 1
+        saved_plan = create_action_plan(
+            brand_name=payload.brand_name,
+            title=generated["title"],
+            items=generated["items"],
+            related_issue=payload.issue,
+            crisis_id=payload.crisis_id,
+            priority=generated["priority"],
+            baseline_run_id=latest_run["id"] if latest_run else None,
+            baseline_mentions=base_m,
+            baseline_negative_pct=float(latest_run["negative_pct"]) if latest_run else 0.0,
+        )
+    return {"status": "ok", "draft": generated, "saved_action_plan": saved_plan}
+
+
+@app.patch("/action-plans/{plan_id}")
+async def api_update_action_plan(plan_id: int, payload: ActionPlanUpdateRequest):
+    updated = update_action_plan(
+        plan_id=plan_id,
+        title=payload.title,
+        priority=payload.priority,
+        status=payload.status,
+    )
+    if not updated:
+        raise HTTPException(status_code=404, detail=f"Action Plan #{plan_id} tidak ditemukan.")
+    return {"status": "ok", "action_plan": updated}
+
+
+@app.patch("/action-plans/{plan_id}/items/{item_id}")
+async def api_toggle_action_plan_item(plan_id: int, item_id: int, payload: ActionPlanItemToggleRequest):
+    updated = toggle_action_plan_item(plan_id=plan_id, item_id=item_id, is_completed=payload.is_completed)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Action Plan atau item checklist tidak ditemukan.")
+    return {"status": "ok", "action_plan": updated}
+
+
+@app.delete("/action-plans/{plan_id}")
+async def api_delete_action_plan(plan_id: int):
+    if not delete_action_plan(plan_id):
+        raise HTTPException(status_code=404, detail=f"Action Plan #{plan_id} tidak ditemukan.")
+    return {"status": "ok", "deleted": plan_id}
 
 
 # ============ Business Profiles CRUD Endpoints ============
@@ -720,6 +973,7 @@ async def api_create_or_upsert_brand(payload: BusinessProfileRequest):
     saved = upsert_business_profile(
         brand_name=payload.brand_name,
         industry=payload.industry or "",
+        location=payload.location or "",
         positioning=payload.positioning or "",
         values=payload.values or [],
         platforms=[{"platform": p.platform, "url": p.url} for p in (payload.platforms or [])],
@@ -738,6 +992,7 @@ async def api_update_brand(brand_name: str, payload: BusinessProfileUpdateReques
     saved = upsert_business_profile(
         brand_name=existing["brand_name"],
         industry=payload.industry if payload.industry is not None else existing["industry"],
+        location=payload.location if payload.location is not None else existing.get("location", ""),
         positioning=payload.positioning if payload.positioning is not None else existing["positioning"],
         values=payload.values if payload.values is not None else existing["values"],
         platforms=(
@@ -757,8 +1012,7 @@ async def api_update_brand(brand_name: str, payload: BusinessProfileUpdateReques
 
 @app.delete("/brands/{brand_name}")
 async def api_delete_brand(brand_name: str):
-    deleted = delete_business_profile(brand_name)
-    if not deleted:
+    if not delete_business_profile(brand_name):
         raise HTTPException(status_code=404, detail=f"Profil bisnis '{brand_name}' tidak ditemukan.")
     return {"status": "ok", "deleted": brand_name}
 
@@ -833,16 +1087,14 @@ async def predict_batch(input_data: BatchTextInput):
 
 @app.post("/assistant/chat")
 async def api_assistant_chat(request: AssistantChatRequest):
-    """
-    Conversational AI Business Assistant (PRD Module B1 & B2).
-    Grounded strictly in real SQLite analysis snapshots, trends, and crisis events.
-    """
     try:
         return chat_with_assistant(
             brand_name=request.brand_name,
             message=request.message,
             conversation_id=request.conversation_id,
             context_run_id=request.context_run_id,
+            entry_context=request.entry_context,
+            focus_issue=request.focus_issue,
             api_key=request.api_key,
             model=request.model,
         )
@@ -868,15 +1120,13 @@ async def api_get_conversation(conversation_id: str, limit: int = Query(default=
 
 @app.delete("/assistant/conversations/{conversation_id}")
 async def api_delete_conversation(conversation_id: str):
-    deleted = delete_conversation(conversation_id)
-    if not deleted:
+    if not delete_conversation(conversation_id):
         raise HTTPException(status_code=404, detail=f"Percakapan '{conversation_id}' tidak ditemukan.")
     return {"status": "ok", "deleted": conversation_id}
 
 
 @app.post("/assistant/reply")
 async def api_assistant_reply(request: AssistantReplyRequest):
-    """Generate draf balasan komentar pelanggan empatik & kontekstual (PRD Module B4)."""
     try:
         return generate_customer_reply(
             brand_name=request.brand_name,
@@ -923,7 +1173,6 @@ async def api_history_latest(
     brand_name: str = Query(..., min_length=1),
     run_id: Optional[int] = Query(default=None, ge=1),
 ):
-    """Ambil snapshot penuh hasil analisis terakhir (atau run_id tertentu) untuk Mobile Home cache."""
     snap = get_run_snapshot(brand_name=brand_name, run_id=run_id)
     if not snap:
         raise HTTPException(
@@ -937,8 +1186,9 @@ async def api_history_latest(
 async def list_history_runs(
     brand_name: Optional[str] = Query(default=None),
     limit: int = Query(default=20, ge=1, le=100),
+    days: Optional[int] = Query(default=None, ge=1, le=365),
 ):
-    return {"runs": get_analysis_runs(brand_name=brand_name, limit=limit)}
+    return {"runs": get_analysis_runs(brand_name=brand_name, limit=limit, days=days)}
 
 
 @app.get("/history/crises")
@@ -1007,7 +1257,6 @@ async def send_test_alert(payload: AlertTestRequest):
 
 @app.post("/analyze")
 async def analyze_realtime(request: AnalyzeRequest):
-    """Synchronous full sentiment analysis pipeline (kompatibel web & mobile)."""
     try:
         return _execute_analysis_pipeline(request)
     except HTTPException:
@@ -1030,7 +1279,7 @@ def _background_job_runner(job_id: str, request: AnalyzeRequest) -> None:
             status="completed",
             stage="completed",
             progress_pct=100,
-            message="Analisis selesai.",
+            message="Business Pulse siap dilihat.",
             run_id=result.get("run_id"),
             result=result,
         )
@@ -1048,11 +1297,6 @@ def _background_job_runner(job_id: str, request: AnalyzeRequest) -> None:
 
 @app.post("/analyze/jobs", status_code=status.HTTP_202_ACCEPTED)
 async def create_async_analysis_job(request: AnalyzeRequest):
-    """
-    Asynchronous Analysis Job (PRD Section 8.4 — direkomendasikan untuk Android Mobile).
-    Langsung mengembalikan job_id; client polling GET /analyze/jobs/{job_id} tiap 2-3 detik.
-    """
-    # Validasi awal sumber platform sebelum spawn thread
     if not request.platforms:
         prof = get_business_profile(request.brand_name)
         if not prof or not prof.get("platforms"):

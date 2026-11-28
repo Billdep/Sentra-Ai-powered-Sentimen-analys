@@ -1,8 +1,9 @@
-# SENTRA Backend — Full Project Brief & Mobile API Specification
+# SENTRA Pulse Backend — Full Project Brief & Mobile API Specification
 
-**Versi API:** `2.4.0` *(Mobile PRD Ready)*  
-**Service:** SENTRA (Sentiment Tracking & Reputation Analysis) — Python FastAPI AI Backend  
-**Target Pembaca:** Mobile App Developer (Android Native Kotlin + Jetpack Compose / Flutter / RN)  
+**Versi API:** `2.5.0` *(SENTRA Pulse Closed-Loop Mobile Ready)*  
+**Service:** SENTRA Pulse — Business Health, Issue Radar, Action Tracker & AI Assistant Backend  
+**PRD Mobile Reference:** [PRD_SENTRA_PULSE_MOBILE.md](./PRD_SENTRA_PULSE_MOBILE.md)  
+**Target Pembaca:** Android Native Developer (Kotlin + Jetpack Compose)  
 **Repository:** https://github.com/Billdep/Sentra-Ai-powered-Sentimen-analys
 
 ---
@@ -228,6 +229,29 @@ GOOGLE_PLACES_API_KEY=
 
 #### E. Latest Analysis Snapshot (`GET /history/latest?brand_name=Kopi%20Nusantara`)
 Mengembalikan payload penuh hasil `/analyze` terakhir yang tersimpan di SQLite (`404` jika belum pernah dianalisis) agar Mobile Home langsung terisi instan saat aplikasi dibuka.
+
+---
+
+### Endpoint SENTRA Pulse Closed-Loop Baru di v2.5.0
+
+| Method | Path | Fungsi untuk Layar SENTRA Pulse |
+| :---: | :--- | :--- |
+| `POST` | `/auth/signup`, `/auth/login` | Registrasi & login email/password MVP (mengembalikan Bearer `access_token`) |
+| `GET` | `/auth/me` | Verifikasi Bearer token & ambil profil user aktif |
+| `GET` | `/pulse/home?brand_name=...` | **Pulse Home:** Health Score (0–100), trend status (`Improving`/`Stable`/`Declining`), `needs_attention`, `highlights`, `recommended_action`, & `improvement_banner` |
+| `GET` | `/pulse/issues?brand_name=...` | **Issue Radar:** daftar klaster isu dengan `delta_pct` & `trend_label` dibanding run sebelumnya (filter `severity` & `status`) |
+| `GET` | `/pulse/issues/{crisis_id}` | **Issue Detail:** `why_this_matters`, `evidence[]` (kutipan nyata + `source_url`), `ai_recommendations[]`, dan `linked_action_plans[]` |
+| `GET` | `/pulse/insights?brand_name=...&days=30` | **Insights:** filter 7/30/90 hari, clickable `trend_points[]`, `comparison` periode, `top_topics[]`, & `platform_breakdown` |
+| `GET` | `/pulse/insights/run/{run_id}` | **Clickable Data Point Drilldown:** feedback negatif, semua komentar, top issues & AI summary untuk tanggal/run yang diklik |
+| `GET` | `/action-plans?brand_name=...` | **Action Tracker:** daftar action plan lengkap dengan checklist, `progress_pct`, dan perhitungan **Before vs After `impact`** |
+| `POST` | `/action-plans` | Simpan Action Plan baru (otomatis merekam baseline run, mentions, & negative % untuk retention loop) |
+| `POST` | `/action-plans/generate` | Generate checklist Action Plan via AI berdasarkan isu/crisis tertentu (`auto_save: true/false`) |
+| `PATCH` | `/action-plans/{plan_id}` | Update judul, prioritas, atau status (`Active` / `Completed`) |
+| `PATCH` | `/action-plans/{plan_id}/items/{item_id}` | Toggle item checklist `is_completed` (otomatis menghitung progress & menandai selesai jika semua tercentang) |
+| `DELETE` | `/action-plans/{plan_id}` | Hapus Action Plan |
+
+> **Upgrade `POST /assistant/chat` di v2.5.0:** Kini menerima `entry_context` (`"home" | "issue" | "trend" | "action_plan"`) + `focus_issue` untuk context-aware entry point dan mengembalikan `suggested_action_plan` siap simpan ke `POST /action-plans`.  
+> **Upgrade `/brands` di v2.5.0:** Mendukung field `location` (contoh: `"Malang, Indonesia"`).
 
 ---
 

@@ -1,21 +1,26 @@
 """
-SENTRA - SQLite Persistence Layer (v2.4.0)
-===========================================
+SENTRA Pulse - SQLite Persistence Layer (v2.5.0)
+=================================================
 Menyimpan:
-- business_profiles       : Profil bisnis/brand & daftar platform terhubung
-- analysis_runs           : Ringkasan metrik setiap sesi analisis (untuk grafik tren)
-- run_snapshots           : Payload penuh hasil analisis terakhir (untuk Mobile Home & AI Assistant)
-- crisis_events           : Klaster krisis beserta status resolusi
+- users & user_sessions   : Lightweight MVP Email/Password Auth (PBKDF2 + Bearer token)
+- business_profiles       : Profil bisnis (termasuk location) & platform URL
+- analysis_runs           : Ringkasan metrik + health_score setiap sesi analisis
+- run_snapshots           : Payload penuh hasil analisis (untuk Pulse Home, Issue Detail & AI Assistant)
+- crisis_events           : Klaster isu / Issue Radar beserta status resolusi
+- action_plans & items    : Action Tracker checklist + baseline & before/after improvement tracking
 - alert_settings / logs   : Konfigurasi & riwayat notifikasi alert
 - assistant_conversations : Sesi & riwayat chat AI Business Assistant
 - analysis_jobs           : Status & progress async job analisis
 """
 
+import os
 import json
 import uuid
+import hashlib
+import secrets
 import sqlite3
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import List, Dict, Optional
 
 BASE_DIR = Path(__file__).parent
@@ -30,15 +35,38 @@ def _get_conn() -> sqlite3.Connection:
     return conn
 
 
+def _ensure_column(conn: sqlite3.Connection, table: str, column: str, col_def: str) -> None:
+    cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    if column not in cols:
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {col_def}")
+
+
 def init_db() -> None:
-    """Inisialisasi seluruh skema tabel SQLite jika belum ada."""
+    """Inisialisasi & migrasi aman seluruh skema tabel SQLite."""
     with _get_conn() as conn:
         conn.executescript(
             """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT NOT NULL UNIQUE,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                token TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                FOREIGN KEY (user_id) REFERENCES users(id)
+            );
+
             CREATE TABLE IF NOT EXISTS business_profiles (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 brand_name TEXT NOT NULL UNIQUE,
                 industry TEXT DEFAULT '',
+                location TEXT DEFAULT '',
                 positioning TEXT DEFAULT '',
                 values_json TEXT DEFAULT '[]',
                 platforms_json TEXT DEFAULT '[]',
@@ -61,6 +89,7 @@ def init_db() -> None:
                 positive_ratio REAL DEFAULT 0.0,
                 neutral_ratio REAL DEFAULT 0.0,
                 negative_ratio REAL DEFAULT 0.0,
+                health_score INTEGER DEFAULT 50,
                 alert_level TEXT DEFAULT 'Low',
                 created_at TEXT NOT NULL
             );
@@ -98,6 +127,35 @@ def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_crises_brand_updated
                 ON crisis_events (brand_name, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS action_plans (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                brand_name TEXT NOT NULL,
+                title TEXT NOT NULL,
+                related_issue TEXT DEFAULT '',
+                crisis_id INTEGER,
+                priority TEXT DEFAULT 'High',
+                status TEXT DEFAULT 'Active',
+                baseline_run_id INTEGER,
+                baseline_mentions INTEGER DEFAULT 0,
+                baseline_negative_pct REAL DEFAULT 0.0,
+                completed_at TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_plans_brand_updated
+                ON action_plans (brand_name, updated_at DESC);
+
+            CREATE TABLE IF NOT EXISTS action_plan_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                plan_id INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                is_completed INTEGER DEFAULT 0,
+                completed_at TEXT,
+                sort_order INTEGER DEFAULT 0,
+                FOREIGN KEY (plan_id) REFERENCES action_plans(id) ON DELETE CASCADE
+            );
 
             CREATE TABLE IF NOT EXISTS alert_settings (
                 brand_name TEXT PRIMARY KEY,
@@ -165,6 +223,122 @@ def init_db() -> None:
                 ON analysis_jobs (brand_name, created_at DESC);
             """
         )
+        # Safe additive migrations for existing SQLite databases
+        _ensure_column(conn, "business_profiles", "location", "TEXT DEFAULT ''")
+        _ensure_column(conn, "analysis_runs", "health_score", "INTEGER DEFAULT 50")
+        conn.commit()
+
+
+# ==============================================================================
+# HEALTH SCORE FORMULA
+# ==============================================================================
+
+
+def compute_health_score(positive_ratio: float, neutral_ratio: float, negative_ratio: float) -> int:
+    """
+    Hitung Business Health Score (0 - 100) yang deterministik & transparan:
+    - 100% Positive -> 100
+    - 100% Neutral  -> 65 (bisnis stabil tanpa keluhan)
+    - 100% Negative -> 0
+    - Contoh: 76% Pos, 15% Neu, 9% Neg -> round(76*1.0 + 15*0.65 - 9*0.8) = 79 / 100
+    """
+    raw = (positive_ratio * 100.0) + (neutral_ratio * 65.0) - (negative_ratio * 80.0)
+    return max(0, min(100, int(round(raw))))
+
+
+# ==============================================================================
+# LIGHTWEIGHT MVP AUTHENTICATION (Email / Password + Bearer Token)
+# ==============================================================================
+
+
+def _hash_password(password: str, salt: Optional[str] = None) -> str:
+    salt_hex = salt or secrets.token_hex(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(salt_hex), 120_000)
+    return f"{salt_hex}${dk.hex()}"
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        salt_hex, expected_hex = stored_hash.split("$", 1)
+        return secrets.compare_digest(_hash_password(password, salt_hex), stored_hash)
+    except Exception:
+        return False
+
+
+def create_user(name: str, email: str, password: str) -> Optional[Dict]:
+    init_db()
+    clean_email = email.strip().lower()
+    now_iso = datetime.now().isoformat()
+    pw_hash = _hash_password(password)
+    with _get_conn() as conn:
+        existing = conn.execute("SELECT id FROM users WHERE email = ?", (clean_email,)).fetchone()
+        if existing:
+            return None
+        cur = conn.execute(
+            "INSERT INTO users (name, email, password_hash, created_at) VALUES (?, ?, ?, ?)",
+            (name.strip(), clean_email, pw_hash, now_iso),
+        )
+        user_id = cur.lastrowid
+        token = f"sp_{secrets.token_urlsafe(32)}"
+        expires_at = (datetime.now() + timedelta(days=30)).isoformat()
+        conn.execute(
+            "INSERT INTO user_sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token, user_id, now_iso, expires_at),
+        )
+        conn.commit()
+    return {
+        "user": {"id": user_id, "name": name.strip(), "email": clean_email, "created_at": now_iso},
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_at": expires_at,
+    }
+
+
+def authenticate_user(email: str, password: str) -> Optional[Dict]:
+    init_db()
+    clean_email = email.strip().lower()
+    with _get_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE email = ?", (clean_email,)).fetchone()
+        if not row or not _verify_password(password, row["password_hash"]):
+            return None
+        now_iso = datetime.now().isoformat()
+        token = f"sp_{secrets.token_urlsafe(32)}"
+        expires_at = (datetime.now() + timedelta(days=30)).isoformat()
+        conn.execute(
+            "INSERT INTO user_sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)",
+            (token, row["id"], now_iso, expires_at),
+        )
+        conn.commit()
+    return {
+        "user": {"id": row["id"], "name": row["name"], "email": row["email"], "created_at": row["created_at"]},
+        "access_token": token,
+        "token_type": "bearer",
+        "expires_at": expires_at,
+    }
+
+
+def get_user_by_token(token: str) -> Optional[Dict]:
+    init_db()
+    with _get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT u.id, u.name, u.email, u.created_at, s.expires_at
+            FROM user_sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token = ?
+            """,
+            (token.strip(),),
+        ).fetchone()
+    if not row:
+        return None
+    if row["expires_at"] < datetime.now().isoformat():
+        return None
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "email": row["email"],
+        "created_at": row["created_at"],
+    }
 
 
 # ==============================================================================
@@ -177,6 +351,7 @@ def _row_to_profile(r: sqlite3.Row) -> Dict:
         "id": r["id"],
         "brand_name": r["brand_name"],
         "industry": r["industry"] or "",
+        "location": r["location"] if "location" in r.keys() and r["location"] else "",
         "positioning": r["positioning"] or "",
         "values": json.loads(r["values_json"] or "[]"),
         "platforms": json.loads(r["platforms_json"] or "[]"),
@@ -209,6 +384,7 @@ def get_business_profile(brand_name: str) -> Optional[Dict]:
 def upsert_business_profile(
     brand_name: str,
     industry: str = "",
+    location: str = "",
     positioning: str = "",
     values: Optional[List[str]] = None,
     platforms: Optional[List[Dict]] = None,
@@ -223,7 +399,7 @@ def upsert_business_profile(
 
     with _get_conn() as conn:
         existing = conn.execute(
-            "SELECT id, brand_name FROM business_profiles WHERE LOWER(brand_name) = LOWER(?)",
+            "SELECT id FROM business_profiles WHERE LOWER(brand_name) = LOWER(?)",
             (clean_name,),
         ).fetchone()
 
@@ -231,7 +407,7 @@ def upsert_business_profile(
             conn.execute(
                 """
                 UPDATE business_profiles
-                SET brand_name = ?, industry = ?, positioning = ?, values_json = ?,
+                SET brand_name = ?, industry = ?, location = ?, positioning = ?, values_json = ?,
                     platforms_json = ?, default_engine = ?, default_limit_per_platform = ?,
                     updated_at = ?
                 WHERE id = ?
@@ -239,6 +415,7 @@ def upsert_business_profile(
                 (
                     clean_name,
                     industry or "",
+                    location or "",
                     positioning or "",
                     values_json,
                     platforms_json,
@@ -252,13 +429,14 @@ def upsert_business_profile(
             conn.execute(
                 """
                 INSERT INTO business_profiles (
-                    brand_name, industry, positioning, values_json, platforms_json,
+                    brand_name, industry, location, positioning, values_json, platforms_json,
                     default_engine, default_limit_per_platform, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     clean_name,
                     industry or "",
+                    location or "",
                     positioning or "",
                     values_json,
                     platforms_json,
@@ -297,10 +475,14 @@ def save_analysis_run(
     alert_level: str,
     crisis_history: List[Dict],
 ) -> Dict:
-    """Simpan 1 sesi analisis & upsert klaster krisis ke SQLite."""
+    """Simpan 1 sesi analisis (+ health_score) & upsert klaster krisis ke SQLite."""
     init_db()
     now_iso = datetime.now().isoformat()
     date_label = datetime.now().strftime("%b %d, %Y")
+    pos_r = float(summary.get("positive_ratio", 0.0))
+    neu_r = float(summary.get("neutral_ratio", 0.0))
+    neg_r = float(summary.get("negative_ratio", 0.0))
+    health_score = compute_health_score(pos_r, neu_r, neg_r)
 
     with _get_conn() as conn:
         cur = conn.execute(
@@ -309,8 +491,8 @@ def save_analysis_run(
                 brand_name, brand_industry, engine_used, platforms_json,
                 total_comments, positive, neutral, negative,
                 positive_ratio, neutral_ratio, negative_ratio,
-                alert_level, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                health_score, alert_level, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 brand_name,
@@ -321,9 +503,10 @@ def save_analysis_run(
                 int(summary.get("positive", 0)),
                 int(summary.get("neutral", 0)),
                 int(summary.get("negative", 0)),
-                float(summary.get("positive_ratio", 0.0)),
-                float(summary.get("neutral_ratio", 0.0)),
-                float(summary.get("negative_ratio", 0.0)),
+                pos_r,
+                neu_r,
+                neg_r,
+                health_score,
                 alert_level,
                 now_iso,
             ),
@@ -403,11 +586,14 @@ def save_analysis_run(
             )
 
         conn.commit()
-        return {"run_id": run_id, "crisis_history": enriched_crises}
+        return {
+            "run_id": run_id,
+            "health_score": health_score,
+            "crisis_history": enriched_crises,
+        }
 
 
 def save_run_snapshot(run_id: int, brand_name: str, payload: Dict) -> None:
-    """Simpan snapshot lengkap hasil /analyze untuk Mobile Home & AI Business Assistant."""
     init_db()
     with _get_conn() as conn:
         conn.execute(
@@ -426,8 +612,7 @@ def save_run_snapshot(run_id: int, brand_name: str, payload: Dict) -> None:
         conn.commit()
 
 
-def get_run_snapshot(brand_name: str, run_id: Optional[int] = None) -> Optional[Dict]:
-    """Ambil snapshot analisis penuh terbaru (atau berdasarkan run_id tertentu)."""
+def get_run_snapshot(brand_name: Optional[str] = None, run_id: Optional[int] = None) -> Optional[Dict]:
     init_db()
     with _get_conn() as conn:
         if run_id is not None:
@@ -435,7 +620,7 @@ def get_run_snapshot(brand_name: str, run_id: Optional[int] = None) -> Optional[
                 "SELECT run_id, snapshot_json, created_at FROM run_snapshots WHERE run_id = ?",
                 (int(run_id),),
             ).fetchone()
-        else:
+        elif brand_name:
             row = conn.execute(
                 """
                 SELECT run_id, snapshot_json, created_at FROM run_snapshots
@@ -444,6 +629,8 @@ def get_run_snapshot(brand_name: str, run_id: Optional[int] = None) -> Optional[
                 """,
                 (brand_name.strip(),),
             ).fetchone()
+        else:
+            row = None
 
     if not row:
         return None
@@ -455,11 +642,26 @@ def get_run_snapshot(brand_name: str, run_id: Optional[int] = None) -> Optional[
         return None
 
 
-def get_analysis_runs(brand_name: Optional[str] = None, limit: int = 20) -> List[Dict]:
-    """Ambil riwayat run analisis terbaru (urut kronologis naik untuk grafik tren)."""
+def get_analysis_runs(
+    brand_name: Optional[str] = None,
+    limit: int = 20,
+    days: Optional[int] = None,
+) -> List[Dict]:
+    """Ambil riwayat run analisis terbaru (urut kronologis naik), opsional filter hari."""
     init_db()
+    cutoff_iso = (datetime.now() - timedelta(days=days)).isoformat() if days else None
+
     with _get_conn() as conn:
-        if brand_name:
+        if brand_name and cutoff_iso:
+            rows = conn.execute(
+                """
+                SELECT * FROM analysis_runs
+                WHERE LOWER(brand_name) = LOWER(?) AND created_at >= ?
+                ORDER BY id DESC LIMIT ?
+                """,
+                (brand_name, cutoff_iso, limit),
+            ).fetchall()
+        elif brand_name:
             rows = conn.execute(
                 """
                 SELECT * FROM analysis_runs
@@ -476,6 +678,11 @@ def get_analysis_runs(brand_name: Optional[str] = None, limit: int = 20) -> List
 
     result = []
     for r in reversed(rows):
+        hs = (
+            int(r["health_score"])
+            if "health_score" in r.keys() and r["health_score"] is not None
+            else compute_health_score(r["positive_ratio"], r["neutral_ratio"], r["negative_ratio"])
+        )
         result.append(
             {
                 "id": r["id"],
@@ -493,6 +700,7 @@ def get_analysis_runs(brand_name: Optional[str] = None, limit: int = 20) -> List
                 "positive_pct": round(r["positive_ratio"] * 100),
                 "neutral_pct": round(r["neutral_ratio"] * 100),
                 "negative_pct": round(r["negative_ratio"] * 100),
+                "health_score": hs,
                 "alert_level": r["alert_level"],
                 "created_at": r["created_at"],
             }
@@ -526,6 +734,8 @@ def get_crisis_events(brand_name: Optional[str] = None, limit: int = 50) -> List
     return [
         {
             "id": str(r["id"]),
+            "run_id": r["run_id"],
+            "brand_name": r["brand_name"],
             "issue": r["issue"],
             "platform": r["platform"],
             "mentions": r["mentions"],
@@ -538,6 +748,29 @@ def get_crisis_events(brand_name: Optional[str] = None, limit: int = 50) -> List
         }
         for r in rows
     ]
+
+
+def get_crisis_event_by_id(crisis_id: int) -> Optional[Dict]:
+    init_db()
+    with _get_conn() as conn:
+        r = conn.execute("SELECT * FROM crisis_events WHERE id = ?", (int(crisis_id),)).fetchone()
+    if not r:
+        return None
+    return {
+        "id": str(r["id"]),
+        "run_id": r["run_id"],
+        "brand_name": r["brand_name"],
+        "issue": r["issue"],
+        "platform": r["platform"],
+        "mentions": r["mentions"],
+        "severity": r["severity"],
+        "status": r["status"],
+        "date": r["date_label"] or r["created_at"][:10],
+        "resolution": r["resolution"],
+        "source_url": r["source_url"],
+        "created_at": r["created_at"],
+        "updated_at": r["updated_at"],
+    }
 
 
 def update_crisis_status(
@@ -571,6 +804,202 @@ def update_crisis_status(
         "source_url": updated["source_url"],
         "updated_at": updated["updated_at"],
     }
+
+
+# ==============================================================================
+# ACTION TRACKER (ACTION PLANS + CHECKLIST ITEMS + BEFORE/AFTER BASELINE)
+# ==============================================================================
+
+
+def _hydrate_plan(conn: sqlite3.Connection, row: sqlite3.Row) -> Dict:
+    items = conn.execute(
+        "SELECT * FROM action_plan_items WHERE plan_id = ? ORDER BY sort_order ASC, id ASC",
+        (row["id"],),
+    ).fetchall()
+    item_list = [
+        {
+            "id": it["id"],
+            "text": it["text"],
+            "is_completed": bool(it["is_completed"]),
+            "completed_at": it["completed_at"],
+        }
+        for it in items
+    ]
+    total_items = len(item_list)
+    completed_items = sum(1 for it in item_list if it["is_completed"])
+    progress_pct = int(round((completed_items / total_items) * 100)) if total_items > 0 else 0
+
+    return {
+        "id": row["id"],
+        "brand_name": row["brand_name"],
+        "title": row["title"],
+        "related_issue": row["related_issue"] or "",
+        "crisis_id": row["crisis_id"],
+        "priority": row["priority"] or "High",
+        "status": row["status"] or "Active",
+        "baseline_run_id": row["baseline_run_id"],
+        "baseline_mentions": int(row["baseline_mentions"] or 0),
+        "baseline_negative_pct": float(row["baseline_negative_pct"] or 0.0),
+        "items": item_list,
+        "total_items": total_items,
+        "completed_items": completed_items,
+        "progress_pct": progress_pct,
+        "completed_at": row["completed_at"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def create_action_plan(
+    brand_name: str,
+    title: str,
+    items: List[str],
+    related_issue: str = "",
+    crisis_id: Optional[int] = None,
+    priority: str = "High",
+    baseline_run_id: Optional[int] = None,
+    baseline_mentions: int = 0,
+    baseline_negative_pct: float = 0.0,
+) -> Dict:
+    init_db()
+    now_iso = datetime.now().isoformat()
+    with _get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO action_plans (
+                brand_name, title, related_issue, crisis_id, priority, status,
+                baseline_run_id, baseline_mentions, baseline_negative_pct,
+                completed_at, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, ?, 'Active', ?, ?, ?, NULL, ?, ?)
+            """,
+            (
+                brand_name.strip(),
+                title.strip(),
+                related_issue.strip(),
+                crisis_id,
+                priority or "High",
+                baseline_run_id,
+                int(baseline_mentions or 0),
+                float(baseline_negative_pct or 0.0),
+                now_iso,
+                now_iso,
+            ),
+        )
+        plan_id = cur.lastrowid
+        for idx, text in enumerate(items):
+            clean = str(text).strip()
+            if clean:
+                conn.execute(
+                    "INSERT INTO action_plan_items (plan_id, text, is_completed, sort_order) VALUES (?, ?, 0, ?)",
+                    (plan_id, clean, idx),
+                )
+        conn.commit()
+        row = conn.execute("SELECT * FROM action_plans WHERE id = ?", (plan_id,)).fetchone()
+        return _hydrate_plan(conn, row)
+
+
+def list_action_plans(
+    brand_name: Optional[str] = None,
+    status_filter: Optional[str] = None,
+) -> List[Dict]:
+    init_db()
+    with _get_conn() as conn:
+        if brand_name and status_filter:
+            rows = conn.execute(
+                """
+                SELECT * FROM action_plans
+                WHERE LOWER(brand_name) = LOWER(?) AND LOWER(status) = LOWER(?)
+                ORDER BY updated_at DESC
+                """,
+                (brand_name.strip(), status_filter.strip()),
+            ).fetchall()
+        elif brand_name:
+            rows = conn.execute(
+                "SELECT * FROM action_plans WHERE LOWER(brand_name) = LOWER(?) ORDER BY updated_at DESC",
+                (brand_name.strip(),),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM action_plans ORDER BY updated_at DESC").fetchall()
+        return [_hydrate_plan(conn, r) for r in rows]
+
+
+def get_action_plan(plan_id: int) -> Optional[Dict]:
+    init_db()
+    with _get_conn() as conn:
+        row = conn.execute("SELECT * FROM action_plans WHERE id = ?", (int(plan_id),)).fetchone()
+        return _hydrate_plan(conn, row) if row else None
+
+
+def update_action_plan(
+    plan_id: int,
+    title: Optional[str] = None,
+    priority: Optional[str] = None,
+    status: Optional[str] = None,
+) -> Optional[Dict]:
+    init_db()
+    now_iso = datetime.now().isoformat()
+    with _get_conn() as conn:
+        row = conn.execute("SELECT * FROM action_plans WHERE id = ?", (int(plan_id),)).fetchone()
+        if not row:
+            return None
+        new_title = title.strip() if title else row["title"]
+        new_priority = priority if priority else row["priority"]
+        new_status = status if status else row["status"]
+        completed_at = (
+            now_iso
+            if new_status == "Completed" and not row["completed_at"]
+            else (None if new_status == "Active" else row["completed_at"])
+        )
+        conn.execute(
+            """
+            UPDATE action_plans
+            SET title = ?, priority = ?, status = ?, completed_at = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (new_title, new_priority, new_status, completed_at, now_iso, int(plan_id)),
+        )
+        conn.commit()
+        updated = conn.execute("SELECT * FROM action_plans WHERE id = ?", (int(plan_id),)).fetchone()
+        return _hydrate_plan(conn, updated)
+
+
+def toggle_action_plan_item(plan_id: int, item_id: int, is_completed: bool) -> Optional[Dict]:
+    init_db()
+    now_iso = datetime.now().isoformat()
+    with _get_conn() as conn:
+        it = conn.execute(
+            "SELECT * FROM action_plan_items WHERE id = ? AND plan_id = ?",
+            (int(item_id), int(plan_id)),
+        ).fetchone()
+        if not it:
+            return None
+        conn.execute(
+            "UPDATE action_plan_items SET is_completed = ?, completed_at = ? WHERE id = ?",
+            (1 if is_completed else 0, now_iso if is_completed else None, int(item_id)),
+        )
+        # Auto-update parent plan status when all items are completed
+        counts = conn.execute(
+            "SELECT COUNT(*) AS total, SUM(is_completed) AS done FROM action_plan_items WHERE plan_id = ?",
+            (int(plan_id),),
+        ).fetchone()
+        all_done = counts["total"] > 0 and (counts["done"] or 0) == counts["total"]
+        new_status = "Completed" if all_done else "Active"
+        conn.execute(
+            "UPDATE action_plans SET status = ?, completed_at = ?, updated_at = ? WHERE id = ?",
+            (new_status, now_iso if all_done else None, now_iso, int(plan_id)),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM action_plans WHERE id = ?", (int(plan_id),)).fetchone()
+        return _hydrate_plan(conn, row)
+
+
+def delete_action_plan(plan_id: int) -> bool:
+    init_db()
+    with _get_conn() as conn:
+        conn.execute("DELETE FROM action_plan_items WHERE plan_id = ?", (int(plan_id),))
+        cur = conn.execute("DELETE FROM action_plans WHERE id = ?", (int(plan_id),))
+        conn.commit()
+        return cur.rowcount > 0
 
 
 # ==============================================================================
@@ -719,10 +1148,7 @@ def create_or_get_conversation(
     cid = (conversation_id or "").strip() or f"conv_{uuid.uuid4().hex[:12]}"
 
     with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT id FROM assistant_conversations WHERE id = ?",
-            (cid,),
-        ).fetchone()
+        row = conn.execute("SELECT id FROM assistant_conversations WHERE id = ?", (cid,)).fetchone()
         if row:
             conn.execute(
                 "UPDATE assistant_conversations SET updated_at = ? WHERE id = ?",
@@ -838,14 +1264,8 @@ def list_conversations(brand_name: Optional[str] = None, limit: int = 20) -> Lis
 def delete_conversation(conversation_id: str) -> bool:
     init_db()
     with _get_conn() as conn:
-        conn.execute(
-            "DELETE FROM assistant_messages WHERE conversation_id = ?",
-            (conversation_id,),
-        )
-        cur = conn.execute(
-            "DELETE FROM assistant_conversations WHERE id = ?",
-            (conversation_id,),
-        )
+        conn.execute("DELETE FROM assistant_messages WHERE conversation_id = ?", (conversation_id,))
+        cur = conn.execute("DELETE FROM assistant_conversations WHERE id = ?", (conversation_id,))
         conn.commit()
         return cur.rowcount > 0
 
@@ -915,10 +1335,7 @@ def update_analysis_job(
 def get_analysis_job(job_id: str, include_result: bool = True) -> Optional[Dict]:
     init_db()
     with _get_conn() as conn:
-        row = conn.execute(
-            "SELECT * FROM analysis_jobs WHERE job_id = ?",
-            (job_id,),
-        ).fetchone()
+        row = conn.execute("SELECT * FROM analysis_jobs WHERE job_id = ?", (job_id,)).fetchone()
     if not row:
         return None
     out = {
