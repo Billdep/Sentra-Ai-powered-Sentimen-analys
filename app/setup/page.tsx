@@ -36,14 +36,10 @@ interface BrandData {
 }
 
 const PLATFORM_OPTIONS = [
-  { id: "instagram", name: "Instagram", icon: <Instagram className="h-5 w-5" />, placeholder: "https://instagram.com/yourbrand" },
-  { id: "tiktok", name: "TikTok", icon: <span className="text-lg">🎵</span>, placeholder: "https://tiktok.com/@yourbrand" },
-  { id: "youtube", name: "YouTube", icon: <Youtube className="h-5 w-5" />, placeholder: "https://youtube.com/@yourbrand" },
-  { id: "twitter", name: "X (Twitter)", icon: <span className="text-lg">𝕏</span>, placeholder: "https://x.com/yourbrand" },
-  { id: "google", name: "Google Review", icon: <Star className="h-5 w-5" />, placeholder: "Google Business Place ID atau URL" },
-  { id: "shopee", name: "Shopee", icon: <Store className="h-5 w-5" />, placeholder: "https://shopee.co.id/yourbrand" },
-  { id: "tokopedia", name: "Tokopedia", icon: <Store className="h-5 w-5" />, placeholder: "https://tokopedia.com/yourbrand" },
-  { id: "website", name: "Website", icon: <Globe className="h-5 w-5" />, placeholder: "https://yourbrand.com" },
+  { id: "youtube", name: "YouTube (Video atau Channel)", icon: <Youtube className="h-5 w-5" />, placeholder: "Link video spesifik (https://youtube.com/watch?v=...) atau link channel (@channel)" },
+  { id: "google", name: "Google Maps Review", icon: <Star className="h-5 w-5" />, placeholder: "https://maps.app.goo.gl/... atau URL ulasan / pencarian Maps" },
+  { id: "instagram", name: "Instagram (Postingan Ulasan)", icon: <Instagram className="h-5 w-5" />, placeholder: "https://instagram.com/p/SHORTCODE/ (disarankan link postingan langsung)" },
+  { id: "twitter", name: "X (Twitter)", icon: <span className="text-lg">𝕏</span>, placeholder: "https://x.com/username atau @username" },
 ]
 
 const INDUSTRY_OPTIONS = [
@@ -150,10 +146,7 @@ export default function BrandSetupPage() {
     // Simpan brand data ke localStorage
     localStorage.setItem("sentra_brand", JSON.stringify(brandData))
     
-    // Simulasi AI analysis (dalam real app, ini akan call API untuk scrape & analyze)
-    await new Promise(resolve => setTimeout(resolve, 3000))
-    
-    // Redirect ke dashboard
+    // Langsung redirect ke dashboard agar fetch data real dieksekusi oleh API backend
     router.push("/dashboard")
   }
 
@@ -272,101 +265,131 @@ export default function BrandSetupPage() {
 
         {/* Step 2: Platform Links */}
         {step === 2 && (
-          <Card className="shadow-lg">
-            <CardContent className="p-8">
-              <div className="text-center mb-8">
-                <div className="w-16 h-16 bg-[#B10100]/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <Search className="h-8 w-8 text-[#B10100]" />
-                </div>
-                <h2 className="text-2xl font-bold mb-2">Hubungkan Platform</h2>
-                <p className="text-gray-600">Tambahkan link akun brand Anda di berbagai platform</p>
-              </div>
-
-              {/* Added Platforms */}
-              {brandData.platforms.length > 0 && (
-                <div className="mb-6">
-                  <Label className="mb-2 block">Platform Terhubung:</Label>
-                  <div className="space-y-2">
-                    {brandData.platforms.map(p => {
-                      const platform = PLATFORM_OPTIONS.find(opt => opt.id === p.platform)
-                      return (
-                        <div key={p.platform} className="flex items-center justify-between bg-green-50 border border-green-200 rounded-lg px-4 py-3">
-                          <div className="flex items-center gap-3">
-                            {p.icon}
-                            <div>
-                              <p className="font-medium">{platform?.name}</p>
-                              <p className="text-sm text-gray-500 truncate max-w-[300px]">{p.url}</p>
-                            </div>
-                          </div>
-                          <button onClick={() => removePlatform(p.platform)} className="text-red-500 hover:text-red-700">
-                            <X className="h-5 w-5" />
-                          </button>
-                        </div>
-                      )
-                    })}
+          <div className="space-y-6">
+            <Card className="shadow-sm border-slate-200 bg-white">
+              <CardContent className="p-8">
+                <div className="text-center mb-8">
+                  <div className="w-14 h-14 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-3 text-[#B10100]">
+                    <Search className="h-7 w-7" />
                   </div>
+                  <h2 className="text-2xl font-bold text-slate-900 mb-1">Hubungkan Platform Nyata</h2>
+                  <p className="text-slate-500 text-sm">
+                    Sentra hanya mengambil data ulasan & komentar asli (tanpa fallback fiktif).
+                  </p>
                 </div>
-              )}
 
-              {/* Platform Options */}
-              <div className="space-y-4">
-                <Label>Tambah Platform:</Label>
-                {PLATFORM_OPTIONS.map(platform => {
-                  const isAdded = brandData.platforms.some(p => p.platform === platform.id)
-                  if (isAdded) return null
-                  
-                  return (
-                    <div key={platform.id} className="flex items-center gap-3 bg-gray-50 rounded-lg p-3">
-                      <div className="flex items-center gap-2 min-w-[140px]">
-                        {platform.icon}
-                        <span className="font-medium">{platform.name}</span>
-                      </div>
-                      <Input
-                        placeholder={platform.placeholder}
-                        value={platformInputs[platform.id] || ""}
-                        onChange={(e) => setPlatformInputs(prev => ({ ...prev, [platform.id]: e.target.value }))}
-                        className="flex-1"
-                      />
-                      <Button 
-                        onClick={() => addPlatform(platform.id)}
-                        variant="outline"
-                        size="sm"
-                        disabled={!platformInputs[platform.id]}
-                      >
-                        <Plus className="h-4 w-4" />
-                      </Button>
+                {/* Added Platforms */}
+                {brandData.platforms.length > 0 && (
+                  <div className="mb-6">
+                    <Label className="mb-2 block text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                      Platform Siap Dianalisis ({brandData.platforms.length})
+                    </Label>
+                    <div className="space-y-2">
+                      {brandData.platforms.map(p => {
+                        const platform = PLATFORM_OPTIONS.find(opt => opt.id === p.platform)
+                        return (
+                          <div key={p.platform} className="flex items-center justify-between bg-emerald-50/70 border border-emerald-200 rounded-xl px-4 py-3">
+                            <div className="flex items-center gap-3">
+                              <span className="p-2 bg-white rounded-lg border border-emerald-100 shadow-2xs">
+                                {p.icon}
+                              </span>
+                              <div>
+                                <p className="font-semibold text-sm text-slate-800">{platform?.name}</p>
+                                <p className="text-xs text-slate-500 truncate max-w-[320px] font-mono">{p.url}</p>
+                              </div>
+                            </div>
+                            <button
+                              onClick={() => removePlatform(p.platform)}
+                              className="text-slate-400 hover:text-red-600 p-1.5 transition-colors"
+                              title="Hapus platform"
+                            >
+                              <X className="h-5 w-5" />
+                            </button>
+                          </div>
+                        )
+                      })}
                     </div>
-                  )
-                })}
-              </div>
+                  </div>
+                )}
 
-              <div className="flex gap-3 mt-8">
-                <Button 
-                  onClick={() => setStep(1)}
-                  variant="outline"
-                  className="flex-1"
-                >
-                  Kembali
-                </Button>
-                <Button 
-                  onClick={handleStartAnalysis}
-                  className="flex-1 bg-[#B10100] hover:bg-[#810100] text-white"
-                  disabled={brandData.platforms.length === 0 || analyzing}
-                >
-                  {analyzing ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Menganalisis...
-                    </>
-                  ) : (
-                    <>
-                      Mulai Analisis <ArrowRight className="h-4 w-4 ml-2" />
-                    </>
-                  )}
-                </Button>
-              </div>
-            </CardContent>
-          </Card>
+                {/* Platform Options */}
+                <div className="space-y-3">
+                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
+                    Pilih & Tambah Platform:
+                  </Label>
+                  {PLATFORM_OPTIONS.map(platform => {
+                    const isAdded = brandData.platforms.some(p => p.platform === platform.id)
+                    if (isAdded) return null
+                    
+                    return (
+                      <div key={platform.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-all space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="p-1.5 bg-white rounded-md border border-slate-200 shadow-2xs">
+                              {platform.icon}
+                            </span>
+                            <span className="font-semibold text-sm text-slate-900">{platform.name}</span>
+                          </div>
+                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            100% Data Nyata
+                          </span>
+                        </div>
+                        
+                        <div className="flex gap-2">
+                          <Input
+                            placeholder={platform.placeholder}
+                            value={platformInputs[platform.id] || ""}
+                            onChange={(e) => setPlatformInputs(prev => ({ ...prev, [platform.id]: e.target.value }))}
+                            className="bg-white border-slate-300 focus:border-[#B10100] text-sm h-10"
+                          />
+                          <Button 
+                            onClick={() => addPlatform(platform.id)}
+                            size="sm"
+                            disabled={!platformInputs[platform.id]}
+                            className="bg-[#B10100] hover:bg-[#8e0100] text-white h-10 px-4 font-medium"
+                          >
+                            <Plus className="h-4 w-4 mr-1" /> Tambah
+                          </Button>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {platform.id === "youtube" && "Gunakan link video ulasan spesifik (https://youtube.com/watch?v=...) atau link channel (@NamaBrand)."}
+                          {platform.id === "google" && "Salin link sharing ulasan toko dari Google Maps (contoh: https://maps.app.goo.gl/... atau URL lokasi toko)."}
+                          {platform.id === "instagram" && "Sangat disarankan memasukkan link postingan ulasan spesifik (https://instagram.com/p/POST_ID/) agar ulasan dapat ditarik langsung."}
+                          {platform.id === "twitter" && "Masukkan username Twitter / X (@username) atau link profil akun."}
+                        </p>
+                      </div>
+                    )
+                  })}
+                </div>
+
+                <div className="flex gap-3 mt-8">
+                  <Button 
+                    onClick={() => setStep(1)}
+                    variant="outline"
+                    className="h-11 px-6 border-slate-300 text-slate-700 font-medium"
+                  >
+                    Kembali
+                  </Button>
+                  <Button 
+                    onClick={handleStartAnalysis}
+                    className="flex-1 h-11 bg-[#B10100] hover:bg-[#8e0100] text-white font-medium shadow-sm transition-all"
+                    disabled={brandData.platforms.length === 0 || analyzing}
+                  >
+                    {analyzing ? (
+                      <>
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        Menarik Data Nyata...
+                      </>
+                    ) : (
+                      <>
+                        Mulai Analisis Sentimen Nyata <ArrowRight className="h-4 w-4 ml-2" />
+                      </>
+                    )}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
         )}
 
         {/* Analyzing State */}

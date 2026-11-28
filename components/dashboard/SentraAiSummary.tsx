@@ -4,7 +4,7 @@
  */
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Download, Copy, Check, Flag } from "lucide-react"
@@ -18,6 +18,10 @@ interface Props {
 export function SentraAiSummary({ aiSummary, onGetPrRecommendation }: Props) {
   const [copied, setCopied] = useState(false)
   const [response, setResponse] = useState(aiSummary.suggested_response)
+
+  useEffect(() => {
+    setResponse(aiSummary.suggested_response)
+  }, [aiSummary.suggested_response])
 
   const handleCopyResponse = async () => {
     try {
@@ -51,26 +55,47 @@ ${response}
     URL.revokeObjectURL(url)
   }
 
-  // Simple markdown rendering (bold and bullet points)
+  // Safe markdown rendering without dangerouslySetInnerHTML to prevent XSS
   const renderMarkdown = (text: string) => {
     return text.split("\n").map((line, i) => {
-      // Bold text
-      let rendered = line.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-      // Bullet points
-      if (line.startsWith("• ") || line.startsWith("- ")) {
-        rendered = `<li class="ml-4">${rendered.substring(2)}</li>`
+      const isBullet = line.startsWith("• ") || line.startsWith("- ")
+      const isNumbered = /^\d+\.\s/.test(line)
+      const content = isBullet ? line.substring(2) : isNumbered ? line.replace(/^\d+\.\s/, "") : line
+
+      // Parse bold **text** safely into React elements
+      const parts = content.split(/(\*\*.+?\*\*)/g)
+
+      const formattedContent = parts.map((part, idx) => {
+        if (part.startsWith("**") && part.endsWith("**")) {
+          return (
+            <strong key={idx} className="font-semibold text-gray-900">
+              {part.slice(2, -2)}
+            </strong>
+          )
+        }
+        return <span key={idx}>{part}</span>
+      })
+
+      if (isBullet) {
+        return (
+          <li key={i} className="ml-4 list-disc text-gray-700">
+            {formattedContent}
+          </li>
+        )
       }
-      // Numbered lists
-      if (/^\d+\.\s/.test(line)) {
-        rendered = `<li class="ml-4">${rendered}</li>`
+
+      if (isNumbered) {
+        return (
+          <li key={i} className="ml-4 list-decimal text-gray-700">
+            {formattedContent}
+          </li>
+        )
       }
 
       return (
-        <span
-          key={i}
-          dangerouslySetInnerHTML={{ __html: rendered }}
-          className="block"
-        />
+        <span key={i} className="block text-gray-700 min-h-[1.25rem]">
+          {formattedContent}
+        </span>
       )
     })
   }
@@ -82,7 +107,7 @@ ${response}
           <span className="text-2xl">🤖</span>
           <h2 className="text-lg font-semibold text-gray-900">AI Summary</h2>
           <span className="bg-[#B10100]/10 text-[#B10100] text-xs px-2 py-1 rounded font-medium">
-            Powered by SVM
+            Hybrid AI (SVM + LLM)
           </span>
         </div>
 

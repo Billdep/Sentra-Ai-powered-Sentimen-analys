@@ -1,0 +1,25 @@
+{
+  "model_name": "indobenchmark/indobert-base-p1",
+  "timestamp": "2026-10-28T20:18:03.531592",
+  "num_labels": 3,
+  "label2id": {
+    "Negative": 0,
+    "Neutral": 1,
+    "Positive": 2
+  },
+  "id2label": {
+    "0": "Negative",
+    "1": "Neutral",
+    "2": "Positive"
+  },
+  "train_size": 17992,
+  "val_size": 2249,
+  "test_size": 2250,
+  "test_accuracy": 0.8395555555555556,
+  "test_macro_f1": 0.8294595171350565,
+  "max_length": 96,
+  "batch_size": 16,
+  "learning_rate": 2e-05,
+  "num_epochs": 4,
+  "classification_report": "              precision    recall  f1-score   support\n\n    Negative       0.81      0.85      0.83       689\n     Neutral       0.79      0.76      0.77       596\n    Positive       0.90      0.88      0.89       965\n\n    accuracy                           0.84      2250\n   macro avg       0.83      0.83      0.83      2250\nweighted avg       0.84      0.84      0.84      2250\n"
+}

@@ -21,6 +21,7 @@ yarn-error.log*
 .env.local
 .env.production
 .env*.local
+ai/.env
 
 # vercel
 .vercel
@@ -31,9 +32,14 @@ next-env.d.ts
 
 # --- Python AI Backend ---
 ai/__pycache__/
+ai/storage/
 ai/models/*.joblib
+ai/models/indobert_checkpoints/
+*.safetensors
+*.whl
 ai/data/
 ai/venv/
+.venv/
 venv/
 env/
 *.pyc
@@ -51,3 +57,6 @@ Thumbs.db
 
 # Build artifacts
 .next.zip
+
+# Binaries & external tools
+ai/webharvy/

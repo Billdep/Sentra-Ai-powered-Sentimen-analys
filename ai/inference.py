@@ -2,12 +2,19 @@
 Inference Module untuk Sentiment Analysis
 """
 import os
+import sys
 import joblib
 import numpy as np
 from typing import Dict, Optional, List
 
+if hasattr(sys.stdout, 'reconfigure') and (not sys.stdout.encoding or sys.stdout.encoding.lower() != 'utf-8'):
+    try:
+        sys.stdout.reconfigure(encoding='utf-8')
+    except Exception:
+        pass
+
 from config import MODEL_PATH, VECTORIZER_PATH, LABEL_ENCODER_PATH
-from preprocessing import preprocess_text
+from preprocessing import preprocess_text, is_neutral_inquiry
 
 
 class SentimentPredictor:
@@ -62,13 +69,26 @@ class SentimentPredictor:
                 - confidence_score: Skor kepercayaan (decision function)
                 - processed_text: Teks setelah preprocessing
         """
+        # PENDEKATAN A: Rule-based Inquiry Filter (Customer Inquiry Filter di Preprocessing)
+        # Mencegah pertanyaan operasional/harga konsumen masuk ke Active Crisis Feed
+        if is_neutral_inquiry(text):
+            processed = preprocess_text(text, emoji_mode="sentiment", use_stemming=False)
+            return {
+                "predicted_label": "Neutral",
+                "confidence_score": 1.0,
+                "all_scores": {"Neutral": 1.0},
+                "processed_text": processed,
+                "original_text": text,
+                "is_inquiry_filtered": True
+            }
+
         self.load_models()
         
-        # Preprocessing
+        # Preprocessing (use_stemming=False to match training pipeline and preserve exact vocabulary)
         processed = preprocess_text(
             text, 
             emoji_mode="sentiment", 
-            use_stemming=True
+            use_stemming=False
         )
         
         # TF-IDF transform

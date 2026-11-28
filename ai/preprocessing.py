@@ -48,16 +48,20 @@ def get_stemmer():
     return _stemmer
 
 # Stopwords gabungan Indonesia + English
+# PENTING: Kata negasi (tidak, gak, ga, bukan, kurang, jangan, belum, nggak)
+# dan intensifier sentiment (banget, bgt, sangat, sekali, parah) SENGAJA
+# TIDAK dimasukkan ke stopwords karena mengubah makna sentimen.
+# Contoh: "tidak bagus" tanpa "tidak" menjadi "bagus" -> salah prediksi.
 INDONESIAN_STOPWORDS = set([
     'yang', 'di', 'dan', 'ini', 'itu', 'dengan', 'untuk', 'pada', 'adalah',
     'dari', 'dalam', 'akan', 'ke', 'ya', 'juga', 'sudah', 'saya', 'aku',
-    'kamu', 'dia', 'mereka', 'kita', 'ada', 'tidak', 'bisa', 'lebih',
-    'atau', 'tapi', 'jadi', 'kalau', 'karena', 'seperti', 'hanya', 'saja',
-    'apa', 'lagi', 'masih', 'nya', 'yg', 'gak', 'ga', 'gue', 'gw', 'lu',
-    'lo', 'udah', 'udh', 'aja', 'aj', 'bgt', 'banget', 'dong', 'deh',
+    'kamu', 'dia', 'mereka', 'kita', 'ada', 'bisa', 'lebih',
+    'atau', 'jadi', 'kalau', 'karena', 'seperti', 'hanya', 'saja',
+    'lagi', 'masih', 'nya', 'gue', 'gw', 'lu',
+    'lo', 'udah', 'udh', 'aja', 'aj', 'dong', 'deh',
     'sih', 'nih', 'tuh', 'kan', 'kok', 'lah', 'pun', 'jg', 'tp', 'krn',
-    'utk', 'dgn', 'dr', 'sm', 'sama', 'ke', 'pd', 'org', 'org', 'yaa',
-    'yaaa', 'wkwk', 'wkwkwk', 'haha', 'hehe', 'hihi', 'kwkw', 'awkwk'
+    'utk', 'dgn', 'dr', 'sm', 'sama', 'ke', 'pd', 'org',
+    'wkwk', 'wkwkwk', 'haha', 'hehe', 'hihi', 'kwkw', 'awkwk'
 ])
 
 try:
@@ -66,7 +70,94 @@ except:
     nltk.download('stopwords', quiet=True)
     ENGLISH_STOPWORDS = set(stopwords.words('english'))
 
+# Hapus kata negasi dari English stopwords juga (not, no, nor, don't, etc.)
+ENGLISH_NEGATION_WORDS = {
+    'not', 'no', 'nor', 'neither', 'never', 'nobody', 'nothing',
+    "don't", "doesn't", "didn't", "won't", "wouldn't", "shouldn't",
+    "couldn't", "isn't", "aren't", "wasn't", "weren't", "haven't",
+    "hasn't", "hadn't", "can't", "cannot", "mustn't",
+    'dont', 'doesnt', 'didnt', 'wont', 'wouldnt', 'shouldnt',
+    'couldnt', 'isnt', 'arent', 'wasnt', 'werent', 'havent',
+    'hasnt', 'hadnt', 'cant', 'mustnt',
+    'but', 'however', 'although', 'though', 'very', 'really', 'too',
+}
+ENGLISH_STOPWORDS = ENGLISH_STOPWORDS - ENGLISH_NEGATION_WORDS
+
 ALL_STOPWORDS = INDONESIAN_STOPWORDS.union(ENGLISH_STOPWORDS)
+
+# ==============================================================================
+# KAMUS SLANG INDONESIA - Normalisasi kata tidak baku ke kata baku
+# ==============================================================================
+SLANG_DICT = {
+    # Negasi & konjungsi
+    'gak': 'tidak', 'ga': 'tidak', 'gk': 'tidak', 'g': 'tidak',
+    'nggak': 'tidak', 'ngga': 'tidak', 'kagak': 'tidak', 'tdk': 'tidak',
+    'gx': 'tidak', 'kaga': 'tidak', 'ndak': 'tidak', 'enggak': 'tidak',
+    'engga': 'tidak', 'ogah': 'tidak mau',
+    'blm': 'belum', 'blom': 'belum',
+    'tp': 'tapi', 'tpi': 'tapi',
+    'krn': 'karena', 'karna': 'karena', 'soalnya': 'karena',
+    'utk': 'untuk', 'bwt': 'buat', 'bt': 'buat',
+    'dgn': 'dengan', 'dg': 'dengan',
+    'yg': 'yang', 'yng': 'yang',
+    'jg': 'juga', 'jga': 'juga',
+    'sm': 'sama', 'ama': 'sama',
+    # Intensifier (PENTING untuk sentimen)
+    'bgt': 'sangat', 'banget': 'sangat', 'bngt': 'sangat',
+    'bener': 'benar', 'bnr': 'benar',
+    'bner': 'benar', 'emg': 'memang', 'emang': 'memang',
+    # Sentimen positif
+    'bgus': 'bagus', 'bgs': 'bagus', 'baguuus': 'bagus',
+    'mantap': 'bagus', 'mantul': 'bagus', 'mantab': 'bagus',
+    'mantuuul': 'bagus', 'keren': 'bagus', 'cakep': 'bagus',
+    'oke': 'baik', 'ok': 'baik', 'okey': 'baik', 'okee': 'baik',
+    'rekomen': 'rekomendasi', 'recommended': 'rekomendasi',
+    'recomended': 'rekomendasi', 'recommend': 'rekomendasi',
+    'worth': 'sepadan', 'worthit': 'sepadan',
+    'puas': 'puas', 'puass': 'puas',
+    'ramah': 'ramah', 'ramaah': 'ramah',
+    'seneng': 'senang', 'senang': 'senang', 'suka': 'suka',
+    'maknyus': 'enak', 'maknyoss': 'enak', 'nyaman': 'nyaman',
+    # Sentimen negatif
+    'jlk': 'jelek', 'jlek': 'jelek', 'jeleeek': 'jelek',
+    'ancur': 'hancur', 'ancuuur': 'hancur',
+    'zonk': 'mengecewakan', 'zonkk': 'mengecewakan',
+    'payah': 'buruk', 'payaah': 'buruk',
+    'nyesel': 'menyesal', 'nyeseeel': 'menyesal',
+    'kapok': 'jera', 'kapokk': 'jera',
+    'prnh': 'pernah', 'gajelas': 'tidak jelas',
+    'ketipu': 'tertipu', 'nipu': 'menipu',
+    'scam': 'penipuan', 'hoax': 'bohong',
+    # Kata ganti / umum
+    'sy': 'saya', 'ak': 'saya', 'gw': 'saya', 'gue': 'saya',
+    'lu': 'kamu', 'lo': 'kamu',
+    'org': 'orang', 'orng': 'orang',
+    'pd': 'pada', 'dr': 'dari',
+    'byk': 'banyak', 'bnyk': 'banyak',
+    'sdh': 'sudah', 'udh': 'sudah', 'udah': 'sudah',
+    'hrs': 'harus', 'hrus': 'harus',
+    'dpt': 'dapat', 'bs': 'bisa',
+    'skrg': 'sekarang', 'skr': 'sekarang',
+    'lg': 'lagi', 'msh': 'masih',
+    'trs': 'terus', 'trus': 'terus',
+    'gmn': 'bagaimana', 'gimana': 'bagaimana',
+    'knp': 'kenapa', 'knpa': 'kenapa',
+    'dmn': 'dimana', 'dmna': 'dimana',
+    'brp': 'berapa',
+    'bkn': 'bukan', 'bknn': 'bukan',
+    'aj': 'saja', 'aja': 'saja',
+}
+
+def normalize_slang(text: str) -> str:
+    """Normalisasi kata slang/tidak baku ke kata baku Indonesia."""
+    words = text.split()
+    normalized = [SLANG_DICT.get(w, w) for w in words]
+    return ' '.join(normalized)
+
+def normalize_elongation(text: str) -> str:
+    """Normalisasi huruf berulang: 'jeleeeeek' -> 'jeleek', 'baguuuus' -> 'baguus'.
+    Mereduksi 3+ pengulangan karakter menjadi 2, mempertahankan pola dasar."""
+    return re.sub(r'(.)\1{2,}', r'\1\1', text)
 
 # Emoji sentiment mapping
 # Trade-off: Mapping emoji ke token sentiment membantu menangkap ekspresi emosi
@@ -103,15 +194,13 @@ def convert_emojis(text: str, mode: str = "sentiment") -> str:
     if mode == "remove":
         return emoji.replace_emoji(text, replace='')
     elif mode == "sentiment":
-        result = text
-        for char in text:
-            if char in POSITIVE_EMOJIS:
-                result = result.replace(char, ' EMOJI_POS ')
-            elif char in NEGATIVE_EMOJIS:
-                result = result.replace(char, ' EMOJI_NEG ')
-            elif emoji.is_emoji(char):
-                result = result.replace(char, '')  # Hapus emoji netral/ambigu
-        return result
+        def replace_fn(chars, data_dict):
+            if chars in POSITIVE_EMOJIS:
+                return ' EMOJI_POS '
+            elif chars in NEGATIVE_EMOJIS:
+                return ' EMOJI_NEG '
+            return ''
+        return emoji.replace_emoji(text, replace=replace_fn)
     return text
 
 
@@ -183,9 +272,7 @@ def stem_text(text: str, use_stemming: bool = True) -> str:
     if stemmer is None:
         return text  # Skip stemming if not available
     
-    words = text.split()
-    stemmed = [stemmer.stem(w) for w in words]
-    return ' '.join(stemmed)
+    return stemmer.stem(text)
 
 
 def preprocess_text(
@@ -212,15 +299,72 @@ def preprocess_text(
     # 2. Clean text
     text = clean_text(text)
     
-    # 3. Remove stopwords
+    # 3. Normalize elongation (jeleeeeek -> jeleek)
+    text = normalize_elongation(text)
+    
+    # 4. Normalize slang (gak -> tidak, bgt -> sangat, etc.)
+    text = normalize_slang(text)
+    
+    # 5. Remove stopwords
     if remove_stops:
         text = remove_stopwords(text)
     
-    # 4. Stemming
+    # 6. Stemming
     if use_stemming:
         text = stem_text(text)
     
     return text
+
+
+# ==============================================================================
+# PENDEKATAN A: ATURAN PENYARING PERTANYAAN NETRAL (RULE-BASED INQUIRY FILTER)
+# ==============================================================================
+INQUIRY_KEYWORDS = [
+    "berapa", "brp", "yg mana", "yang mana", "dimana", "di mana",
+    "buka jam berapa", "jam berapa", "kapan", "apakah", "apa saja",
+    "gimana", "bagaimana", "bisa kirim", "ready", "stok", "ongkir",
+    "spill", "alamat", "price list", "pricelist", "hubungi kemana", "kontak"
+]
+
+NEGATIVE_CRISIS_KEYWORDS = [
+    "jelek", "kecewa", "parah", "rugi", "rusak", "benci", "kapok",
+    "bohong", "penipu", "cacat", "bodong", "basi", "bau", "kotor",
+    "anjing", "babi", "bangsat", "tai", "tolol", "goblok", "scam"
+]
+
+def is_neutral_inquiry(text: str) -> bool:
+    """
+    Pendekatan A: Filter kalimat tanya informatif murni di preprocessing / backend.
+    
+    Jika sebuah komentar mengandung pola tanya informatif (ada tanda tanya '?',
+    atau memuat kata tanya operasional: "berapa", "brp", "yg mana", "dimana", dll)
+    dan TIDAK memuat kata umpatan/kekecewaan/krisis ("jelek", "kecewa", "parah", dll),
+    sistem otomatis menguncinya sebagai Neutral.
+    
+    Mencegah pertanyaan harga/operasional konsumen masuk ke Active Crisis Feed.
+    """
+    if not text or not isinstance(text, str):
+        return False
+        
+    t = text.lower()
+    
+    # 1. Cek apakah ada kata kekecewaan/krisis negatif -> jika ada, JANGAN kunci ke netral
+    if any(neg in t for neg in NEGATIVE_CRISIS_KEYWORDS):
+        return False
+        
+    # 2. Cek apakah ada indikasi pertanyaan (tanda tanya atau pola kata tanya)
+    has_q_mark = "?" in t
+    has_inquiry_word = any(q in t for q in INQUIRY_KEYWORDS)
+    
+    # Validasi kuat: harus ada tanda tanya ATAU kata tanya yang jelas
+    if has_q_mark and has_inquiry_word:
+        return True
+    if has_q_mark and any(w in t for w in ["min", "kak", "gan", "kakak", "admin", "harga", "buka"]):
+        return True
+    if any(t.startswith(prefix) for prefix in ["berapa ", "brp ", "dimana ", "buka jam berapa ", "apakah ", "kapan "]):
+        return True
+        
+    return False
 
 
 # Contoh penggunaan
@@ -230,13 +374,19 @@ if __name__ == "__main__":
         "Parah sih ini, kualitasnya jelek bgt 😤",
         "Nggak bagus, warnanya beda sama di foto",
         "Worth it banget sih ini, auto repurchase! 🔥💯",
-        "@seller_official tolong cek DM ya, orderan saya belum sampai #complaint"
+        "@seller_official tolong cek DM ya, orderan saya belum sampai #complaint",
+        "halo kak berapa harga paket bundling nya?",
+        "buka jam berapa ya tokonya min?",
+        "kak kualitasnya jelek banget kenapa bisa rusak?",
     ]
     
-    print("=== Contoh Preprocessing ===\n")
+    print("=== Contoh Preprocessing & Inquiry Filter ===\n")
     for sample in samples:
+        is_inquiry = is_neutral_inquiry(sample)
         processed = preprocess_text(sample)
-        print(f"Original: {sample}")
+        print(f"Original : {sample}")
+        print(f"Inquiry? : {is_inquiry} {'-> [LOCKED NEUTRAL]' if is_inquiry else ''}")
         print(f"Processed: {processed}")
         print("-" * 50)
+
 

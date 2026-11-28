@@ -16,6 +16,11 @@ interface UseSentraSentimentParams {
   platforms: { platform: string; url: string }[]
   sinceHours?: number
   limitPerPlatform?: number
+  brandIndustry?: string
+  brandPositioning?: string
+  brandValues?: string[]
+  apiKey?: string
+  model?: string
 }
 
 export function useSentraSentiment(
@@ -40,6 +45,11 @@ export function useSentraSentiment(
         platforms: params.platforms,
         since_hours: params.sinceHours || 24,
         limit_per_platform: params.limitPerPlatform || 30,
+        brand_industry: params.brandIndustry,
+        brand_positioning: params.brandPositioning,
+        brand_values: params.brandValues,
+        api_key: params.apiKey,
+        model: params.model,
       }
 
       const response = await fetch("/api/sentiment/analyze", {
@@ -61,7 +71,17 @@ export function useSentraSentiment(
     } finally {
       setLoading(false)
     }
-  }, [params.brandName, params.platforms, params.sinceHours, params.limitPerPlatform])
+  }, [
+    params.brandName,
+    params.platforms,
+    params.sinceHours,
+    params.limitPerPlatform,
+    params.brandIndustry,
+    params.brandPositioning,
+    params.brandValues,
+    params.apiKey,
+    params.model,
+  ])
 
   const refresh = useCallback(async () => {
     await fetchData()

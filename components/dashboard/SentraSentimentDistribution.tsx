@@ -1,19 +1,27 @@
 /**
  * Sentiment Distribution Component
  * Displays sentiment stats cards and interactive donut chart with active crisis feed
+ * Supports live per-platform filtering using real platform_breakdown data.
  */
 "use client"
 
 import React, { useState } from "react"
 import { Card, CardContent } from "@/components/ui/card"
 import { MessageCircle, AlertTriangle } from "lucide-react"
-import type { SentraSummary, SentraMeta, SentraSentimentBucket, SentraCrisisItem } from "@/types/sentra"
+import type {
+  SentraSummary,
+  SentraMeta,
+  SentraSentimentBucket,
+  SentraCrisisItem,
+  SentraPlatformBreakdown,
+} from "@/types/sentra"
 
 interface Props {
   summary: SentraSummary
   meta: SentraMeta
   distribution: SentraSentimentBucket[]
   crisisFeed?: SentraCrisisItem[]
+  platformBreakdown?: Record<string, SentraPlatformBreakdown>
 }
 
 const getPlatformIcon = (platform: string): string => {
@@ -41,13 +49,42 @@ const getSeverityStyles = (severity: string) => {
   }
 }
 
-export function SentraSentimentDistribution({ summary, meta, distribution, crisisFeed = [] }: Props) {
+export function SentraSentimentDistribution({
+  summary,
+  meta,
+  crisisFeed = [],
+  platformBreakdown,
+}: Props) {
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null)
   const [activeSegment, setActiveSegment] = useState<string | null>(null)
+  const [selectedPlatform, setSelectedPlatform] = useState<string>("all")
 
-  const positivePercent = Math.round(summary.positive_ratio * 100)
-  const negativePercent = Math.round(summary.negative_ratio * 100)
-  const neutralPercent = Math.round(summary.neutral_ratio * 100)
+  // Compute active summary based on selected platform filter
+  const activeSummary =
+    selectedPlatform !== "all" && platformBreakdown?.[selectedPlatform.toLowerCase()]
+      ? platformBreakdown[selectedPlatform.toLowerCase()]
+      : selectedPlatform !== "all"
+      ? {
+          total_comments: 0,
+          positive: 0,
+          neutral: 0,
+          negative: 0,
+          positive_ratio: 0,
+          neutral_ratio: 0,
+          negative_ratio: 0,
+        }
+      : summary
+
+  const filteredCrisisFeed =
+    selectedPlatform === "all"
+      ? crisisFeed
+      : crisisFeed.filter(
+          (c) => c.platform.toLowerCase() === selectedPlatform.toLowerCase()
+        )
+
+  const positivePercent = Math.round(activeSummary.positive_ratio * 100)
+  const negativePercent = Math.round(activeSummary.negative_ratio * 100)
+  const neutralPercent = Math.round(activeSummary.neutral_ratio * 100)
 
   const getAlertColor = (level: string) => {
     switch (level) {
@@ -66,41 +103,54 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
 
   // Segment data with colors
   const segments = [
-    { 
-      label: "Positive", 
-      count: summary.positive, 
-      color: "rgba(34, 197, 94, 0.8)", 
+    {
+      label: "Positive",
+      count: activeSummary.positive,
+      color: "rgba(34, 197, 94, 0.8)",
       hoverColor: "rgba(34, 197, 94, 1)",
       percent: positivePercent,
-      emoji: "😊"
+      emoji: "😊",
     },
-    { 
-      label: "Neutral", 
-      count: summary.neutral, 
-      color: "rgba(148, 163, 184, 0.65)", 
+    {
+      label: "Neutral",
+      count: activeSummary.neutral,
+      color: "rgba(148, 163, 184, 0.65)",
       hoverColor: "rgba(148, 163, 184, 1)",
       percent: neutralPercent,
-      emoji: "😐"
+      emoji: "😐",
     },
-    { 
-      label: "Negative", 
-      count: summary.negative, 
-      color: "rgba(239, 68, 68, 0.8)", 
+    {
+      label: "Negative",
+      count: activeSummary.negative,
+      color: "rgba(239, 68, 68, 0.8)",
       hoverColor: "rgba(239, 68, 68, 1)",
       percent: negativePercent,
-      emoji: "😞"
+      emoji: "😞",
     },
   ]
 
-  // Get current display data (hovered or active segment)
-  const displaySegment = hoveredSegment 
-    ? segments.find(s => s.label === hoveredSegment) 
-    : activeSegment 
-    ? segments.find(s => s.label === activeSegment)
+  const displaySegment = hoveredSegment
+    ? segments.find((s) => s.label === hoveredSegment)
+    : activeSegment
+    ? segments.find((s) => s.label === activeSegment)
     : null
 
-  // Calculate donut chart arcs with interactivity
   const createDonutSegments = () => {
+    const totalCount = activeSummary.total_comments
+    if (totalCount === 0) {
+      return [
+        <circle
+          key="empty"
+          cx="100"
+          cy="100"
+          r="65"
+          fill="none"
+          stroke="#e5e7eb"
+          strokeWidth="30"
+        />,
+      ]
+    }
+
     let cumulativePercent = 0
     const paths: React.JSX.Element[] = []
     const size = 200
@@ -109,14 +159,37 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
     const innerRadius = 50
 
     segments.forEach((segment) => {
-      if (segment.percent === 0) return
+      if (segment.count === 0) return
 
+      const rawPct = (segment.count / totalCount) * 100
       const isHovered = hoveredSegment === segment.label
       const isActive = activeSegment === segment.label
       const outerRadius = isHovered || isActive ? baseOuterRadius + 8 : baseOuterRadius
 
+      // Full-circle edge case when 100% of comments belong to one sentiment
+      if (rawPct >= 99.9) {
+        paths.push(
+          <circle
+            key={segment.label}
+            cx={center}
+            cy={center}
+            r={(outerRadius + innerRadius) / 2}
+            fill="none"
+            stroke={isHovered || isActive ? segment.hoverColor : segment.color}
+            strokeWidth={outerRadius - innerRadius}
+            className="cursor-pointer transition-all duration-300 ease-out"
+            onMouseEnter={() => setHoveredSegment(segment.label)}
+            onMouseLeave={() => setHoveredSegment(null)}
+            onClick={() =>
+              setActiveSegment(activeSegment === segment.label ? null : segment.label)
+            }
+          />
+        )
+        return
+      }
+
       const startAngle = (cumulativePercent / 100) * 360
-      const endAngle = ((cumulativePercent + segment.percent) / 100) * 360
+      const endAngle = ((cumulativePercent + rawPct) / 100) * 360
 
       const startRad = ((startAngle - 90) * Math.PI) / 180
       const endRad = ((endAngle - 90) * Math.PI) / 180
@@ -131,7 +204,7 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
       const x2Inner = center + innerRadius * Math.cos(startRad)
       const y2Inner = center + innerRadius * Math.sin(startRad)
 
-      const largeArc = segment.percent > 50 ? 1 : 0
+      const largeArc = rawPct > 50 ? 1 : 0
 
       const pathD = `
         M ${x1Outer} ${y1Outer}
@@ -147,19 +220,22 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
           d={pathD}
           fill={isHovered || isActive ? segment.hoverColor : segment.color}
           className="cursor-pointer transition-all duration-300 ease-out"
-          style={{ 
-            filter: isHovered || isActive 
-              ? "drop-shadow(0 4px 12px rgba(0,0,0,0.2))" 
-              : "drop-shadow(0 2px 4px rgba(0,0,0,0.08))",
-            transformOrigin: "center"
+          style={{
+            filter:
+              isHovered || isActive
+                ? "drop-shadow(0 4px 12px rgba(0,0,0,0.2))"
+                : "drop-shadow(0 2px 4px rgba(0,0,0,0.08))",
+            transformOrigin: "center",
           }}
           onMouseEnter={() => setHoveredSegment(segment.label)}
           onMouseLeave={() => setHoveredSegment(null)}
-          onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
+          onClick={() =>
+            setActiveSegment(activeSegment === segment.label ? null : segment.label)
+          }
         />
       )
 
-      cumulativePercent += segment.percent
+      cumulativePercent += rawPct
     })
 
     return paths
@@ -176,9 +252,13 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
               <div>
                 <p className="text-gray-500 text-sm font-medium">Total Mentions</p>
                 <h3 className="text-2xl font-bold text-gray-900 mt-1">
-                  {summary.total_comments.toLocaleString()}
+                  {activeSummary.total_comments.toLocaleString()}
                 </h3>
-                <p className="text-gray-400 text-xs mt-1">Dari {meta.platforms.length} platform</p>
+                <p className="text-gray-400 text-xs mt-1">
+                  {selectedPlatform === "all"
+                    ? `Dari ${meta.platforms.length} platform`
+                    : `Filter: ${selectedPlatform.charAt(0).toUpperCase() + selectedPlatform.slice(1)}`}
+                </p>
               </div>
               <div className="bg-blue-100 p-3 rounded-full">
                 <MessageCircle className="h-5 w-5 text-blue-600" />
@@ -194,7 +274,7 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
               <div>
                 <p className="text-gray-500 text-sm font-medium">Positive</p>
                 <h3 className="text-2xl font-bold text-green-600 mt-1">{positivePercent}%</h3>
-                <p className="text-green-500 text-xs mt-1">{summary.positive} komentar</p>
+                <p className="text-green-500 text-xs mt-1">{activeSummary.positive} komentar</p>
               </div>
               <div className="bg-green-100 p-3 rounded-full">
                 <span className="text-xl">😊</span>
@@ -210,7 +290,7 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
               <div>
                 <p className="text-gray-500 text-sm font-medium">Negative</p>
                 <h3 className="text-2xl font-bold text-red-600 mt-1">{negativePercent}%</h3>
-                <p className="text-red-500 text-xs mt-1">{summary.negative} komentar</p>
+                <p className="text-red-500 text-xs mt-1">{activeSummary.negative} komentar</p>
               </div>
               <div className="bg-red-100 p-3 rounded-full">
                 <span className="text-xl">😞</span>
@@ -250,10 +330,19 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
             <div>
               <div className="flex justify-between items-center mb-4">
                 <h2 className="text-lg font-semibold text-gray-900">Sentiment Distribution</h2>
-                <select className="bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-200 transition-colors cursor-pointer">
-                  <option>All Platforms</option>
+                <select
+                  value={selectedPlatform}
+                  onChange={(e) => {
+                    setSelectedPlatform(e.target.value)
+                    setActiveSegment(null)
+                  }}
+                  className="bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-200 transition-colors cursor-pointer"
+                >
+                  <option value="all">All Platforms</option>
                   {meta.platforms.map((p) => (
-                    <option key={p}>{p}</option>
+                    <option key={p} value={p.toLowerCase()}>
+                      {p.charAt(0).toUpperCase() + p.slice(1)}
+                    </option>
                   ))}
                 </select>
               </div>
@@ -264,7 +353,6 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
                   <svg width="200" height="200" viewBox="0 0 200 200" className="overflow-visible">
                     {createDonutSegments()}
                   </svg>
-                  {/* Center text - dynamic based on hover/active */}
                   <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                     {displaySegment ? (
                       <>
@@ -274,7 +362,9 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
                       </>
                     ) : (
                       <>
-                        <span className="text-3xl font-bold text-gray-800">{summary.total_comments}</span>
+                        <span className="text-3xl font-bold text-gray-800">
+                          {activeSummary.total_comments}
+                        </span>
                         <span className="text-xs text-gray-500 uppercase tracking-wide">Total</span>
                       </>
                     )}
@@ -284,27 +374,39 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
                 {/* Interactive Legend */}
                 <div className="space-y-3">
                   {segments.map((segment) => {
-                    const isActive = hoveredSegment === segment.label || activeSegment === segment.label
+                    const isActive =
+                      hoveredSegment === segment.label || activeSegment === segment.label
                     return (
-                      <div 
-                        key={segment.label} 
+                      <div
+                        key={segment.label}
                         className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-all duration-200 ${
                           isActive ? "bg-gray-100 scale-105" : "hover:bg-gray-50"
                         }`}
                         onMouseEnter={() => setHoveredSegment(segment.label)}
                         onMouseLeave={() => setHoveredSegment(null)}
-                        onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
+                        onClick={() =>
+                          setActiveSegment(activeSegment === segment.label ? null : segment.label)
+                        }
                       >
                         <div
-                          className={`w-3 h-3 rounded-sm transition-transform duration-200 ${isActive ? "scale-125" : ""}`}
-                          style={{ backgroundColor: isActive ? segment.hoverColor : segment.color }}
+                          className={`w-3 h-3 rounded-sm transition-transform duration-200 ${
+                            isActive ? "scale-125" : ""
+                          }`}
+                          style={{
+                            backgroundColor: isActive ? segment.hoverColor : segment.color,
+                          }}
                         />
                         <div>
-                          <p className={`text-sm font-semibold transition-colors ${isActive ? "text-gray-900" : "text-gray-700"}`}>
+                          <p
+                            className={`text-sm font-semibold transition-colors ${
+                              isActive ? "text-gray-900" : "text-gray-700"
+                            }`}
+                          >
                             {segment.label}
                           </p>
                           <p className="text-xs text-gray-500">
-                            {segment.count} <span className="text-gray-400">({segment.percent}%)</span>
+                            {segment.count}{" "}
+                            <span className="text-gray-400">({segment.percent}%)</span>
                           </p>
                         </div>
                       </div>
@@ -312,49 +414,76 @@ export function SentraSentimentDistribution({ summary, meta, distribution, crisi
                   })}
                 </div>
               </div>
-              
-              {/* Hint text */}
+
               <p className="text-center text-xs text-gray-400 mt-4">
-                Klik segment untuk melihat detail
+                Klik segment atau ganti filter platform untuk melihat detail
               </p>
             </div>
 
             {/* Active Crisis Feed Section */}
-            <div className="border-l border-gray-200 pl-6">
-              <h2 className="text-lg font-semibold text-gray-900 mb-4">Active Crisis Feed</h2>
+            <div className="lg:border-l border-gray-200 lg:pl-6">
+              <div className="flex items-center justify-between mb-4">
+                <h2 className="text-lg font-semibold text-gray-900">Active Crisis Feed</h2>
+                {selectedPlatform !== "all" && (
+                  <span className="text-xs text-[#B10100] bg-[#B10100]/10 px-2 py-0.5 rounded-full font-medium capitalize">
+                    {selectedPlatform}
+                  </span>
+                )}
+              </div>
               <div className="space-y-3 max-h-[280px] overflow-y-auto pr-2 scrollbar-thin">
-                {crisisFeed.length > 0 ? (
-                  crisisFeed.slice(0, 5).map((crisis) => (
-                    <a
-                      key={crisis.id}
-                      href={crisis.source_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block p-3 rounded-lg border border-gray-100 hover:bg-gray-50 hover:border-[#B10100]/30 hover:shadow-sm cursor-pointer transition-all duration-200 group"
-                    >
-                      <div className="flex justify-between items-start mb-1">
-                        <h3 className="font-medium text-sm text-gray-900 group-hover:text-[#B10100] transition-colors">
-                          {crisis.title}
-                        </h3>
-                        <span
-                          className={`text-xs px-2 py-0.5 rounded font-medium ${getSeverityStyles(
-                            crisis.severity
-                          )}`}
-                        >
-                          {crisis.severity}
-                        </span>
-                      </div>
-                      <p className="text-xs text-gray-500 mb-2 line-clamp-1">&quot;{crisis.snippet}&quot;</p>
-                      <div className="flex items-center text-xs text-gray-400">
-                        <span className="mr-1">{getPlatformIcon(crisis.platform)}</span>
-                        <span>{crisis.platform}</span>
-                        <span className="mx-2">•</span>
-                        <span>{crisis.source}</span>
-                        <span className="mx-2">•</span>
-                        <span>{crisis.relative_time}</span>
-                      </div>
-                    </a>
-                  ))
+                {filteredCrisisFeed.length > 0 ? (
+                  filteredCrisisFeed.slice(0, 5).map((crisis) => {
+                    const hasLink = crisis.source_url && crisis.source_url !== "#"
+                    const CardWrapper = hasLink ? "a" : "div"
+                    const linkProps = hasLink
+                      ? { href: crisis.source_url, target: "_blank", rel: "noopener noreferrer" }
+                      : {}
+
+                    return (
+                      <CardWrapper
+                        key={crisis.id}
+                        {...linkProps}
+                        className={`block p-3 rounded-lg border border-gray-100 ${
+                          hasLink
+                            ? "hover:bg-gray-50 hover:border-[#B10100]/30 hover:shadow-sm cursor-pointer"
+                            : ""
+                        } transition-all duration-200 group`}
+                      >
+                        <div className="flex justify-between items-start mb-1">
+                          <h3 className="font-medium text-sm text-gray-900 group-hover:text-[#B10100] transition-colors">
+                            {crisis.title}
+                          </h3>
+                          <span
+                            className={`text-xs px-2 py-0.5 rounded font-medium ${getSeverityStyles(
+                              crisis.severity
+                            )}`}
+                          >
+                            {crisis.severity}
+                          </span>
+                        </div>
+                        <p className="text-xs text-gray-600 mb-2 line-clamp-2 italic">
+                          &quot;{crisis.snippet}&quot;
+                        </p>
+                        <div className="flex items-center justify-between text-xs text-gray-400">
+                          <div className="flex items-center">
+                            <span className="mr-1">{getPlatformIcon(crisis.platform)}</span>
+                            <span className="font-medium text-gray-600">{crisis.platform}</span>
+                            <span className="mx-2">•</span>
+                            <span>{crisis.source}</span>
+                            <span className="mx-2">•</span>
+                            <span>{crisis.relative_time}</span>
+                          </div>
+                          {hasLink ? (
+                            <span className="text-xs text-[#B10100] font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                              Buka Ulasan ↗
+                            </span>
+                          ) : (
+                            <span className="text-[10px] text-gray-400">Tanpa link langsung</span>
+                          )}
+                        </div>
+                      </CardWrapper>
+                    )
+                  })
                 ) : (
                   <div className="text-center py-8 text-gray-500">
                     <AlertTriangle className="h-8 w-8 mx-auto mb-2 text-gray-300" />

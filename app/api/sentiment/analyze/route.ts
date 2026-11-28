@@ -33,6 +33,12 @@ export async function POST(request: NextRequest) {
         brand_name: body.brand_name,
         platforms: body.platforms,
         limit_per_platform: body.limit_per_platform || 30,
+        engine: body.engine || "hybrid",
+        brand_industry: body.brand_industry || "",
+        brand_positioning: body.brand_positioning || "",
+        brand_values: body.brand_values || [],
+        api_key: body.api_key,
+        model: body.model,
       }),
     })
 
