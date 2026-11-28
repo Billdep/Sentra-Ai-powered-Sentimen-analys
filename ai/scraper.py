@@ -891,11 +891,17 @@ class InstagramScraper(BaseScraper):
                             "secure": True,
                         }
                     )
-            if self.csrf_token:
+            csrf_val = self.csrf_token
+            if not csrf_val and self.session_id:
+                try:
+                    _, csrf_val = self._build_session()
+                except Exception:
+                    csrf_val = ""
+            if csrf_val:
                 cookies_to_add.append(
                     {
                         "name": "csrftoken",
-                        "value": self.csrf_token,
+                        "value": csrf_val,
                         "domain": ".instagram.com",
                         "path": "/",
                         "secure": True,
@@ -909,37 +915,52 @@ class InstagramScraper(BaseScraper):
             def _handle_response(response):
                 try:
                     url = response.url
-                    if "/comments/" in url or "graphql/query" in url:
-                        if response.status == 200 and "application/json" in (response.headers.get("content-type") or ""):
-                            payload = response.json()
-                            if isinstance(payload, dict) and isinstance(payload.get("comments"), list):
-                                for c in payload["comments"]:
-                                    txt = (c.get("text") or "").strip()
-                                    if txt:
-                                        captured_json_comments.append(
-                                            {
-                                                "id": str(c.get("pk") or ""),
-                                                "user": (c.get("user") or {}).get("username", "ig_user"),
-                                                "text": txt,
-                                                "created_at": c.get("created_at_utc") or c.get("created_at"),
-                                                "likes": c.get("comment_like_count", 0),
-                                            }
-                                        )
+                    if "/comments/" in url or "graphql" in url:
+                        ct = (response.headers.get("content-type") or "").lower()
+                        if response.status == 200 and any(t in ct for t in ("json", "javascript", "text/plain")):
+                            raw_text = response.text().lstrip()
+                            if raw_text.startswith("for (;;);"):
+                                raw_text = raw_text[9:].lstrip()
+                            # Instagram /api/graphql kadang mengirim JSON tunggal atau multi-line NDJSON
+                            payloads = []
+                            try:
+                                payloads.append(json.loads(raw_text))
+                            except json.JSONDecodeError:
+                                for line in raw_text.splitlines():
+                                    line = line.strip()
+                                    if line.startswith("{"):
+                                        try:
+                                            payloads.append(json.loads(line))
+                                        except Exception:
+                                            pass
 
                             def _walk(obj):
                                 if isinstance(obj, dict):
-                                    if "edge_media_to_parent_comment" in obj:
-                                        for edge in obj["edge_media_to_parent_comment"].get("edges", []):
-                                            node = edge.get("node", {})
-                                            txt = (node.get("text") or "").strip()
-                                            if txt:
+                                    # Format 1: GraphQL baru Reels/Posts (comments_connection / xdt_api__v1__media__media_id__comments__connection)
+                                    for conn_key in (
+                                        "comments_connection",
+                                        "xdt_api__v1__media__media_id__comments__connection",
+                                        "edge_media_to_parent_comment",
+                                    ):
+                                        conn = obj.get(conn_key)
+                                        if isinstance(conn, dict) and isinstance(conn.get("edges"), list):
+                                            for edge in conn["edges"]:
+                                                node = (edge or {}).get("node") or {}
+                                                txt = (node.get("text") or "").strip()
+                                                if not txt:
+                                                    continue
+                                                user_obj = node.get("user") or node.get("owner") or {}
+                                                likes_val = node.get("comment_like_count")
+                                                if likes_val is None:
+                                                    likes_val = (node.get("edge_liked_by") or {}).get("count", 0)
                                                 captured_json_comments.append(
                                                     {
-                                                        "id": str(node.get("id") or ""),
-                                                        "user": (node.get("owner") or {}).get("username", "ig_user"),
+                                                        "id": str(node.get("pk") or node.get("id") or ""),
+                                                        "user": user_obj.get("username") or "ig_user",
                                                         "text": txt,
-                                                        "created_at": node.get("created_at"),
-                                                        "likes": (node.get("edge_liked_by") or {}).get("count", 0),
+                                                        "created_at": node.get("created_at_utc") or node.get("created_at"),
+                                                        "likes": likes_val,
+                                                        "replies": node.get("child_comment_count", 0),
                                                     }
                                                 )
                                     for v in obj.values():
@@ -948,7 +969,22 @@ class InstagramScraper(BaseScraper):
                                     for item in obj:
                                         _walk(item)
 
-                            _walk(payload)
+                            for payload in payloads:
+                                if isinstance(payload, dict) and isinstance(payload.get("comments"), list):
+                                    for c in payload["comments"]:
+                                        txt = (c.get("text") or "").strip()
+                                        if txt:
+                                            captured_json_comments.append(
+                                                {
+                                                    "id": str(c.get("pk") or c.get("id") or ""),
+                                                    "user": (c.get("user") or {}).get("username", "ig_user"),
+                                                    "text": txt,
+                                                    "created_at": c.get("created_at_utc") or c.get("created_at"),
+                                                    "likes": c.get("comment_like_count", 0),
+                                                    "replies": c.get("child_comment_count", 0),
+                                                }
+                                            )
+                                _walk(payload)
                 except Exception:
                     pass
 
@@ -957,7 +993,7 @@ class InstagramScraper(BaseScraper):
             try:
                 _IG_RATE_LIMITER.wait()
                 page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(int(random.uniform(3000, 4500)))
+                page.wait_for_timeout(int(random.uniform(3500, 5000)))
 
                 # Jika target adalah profil (bukan /p/ atau /reel/), buka postingan pertama
                 if not self._extract_shortcode(page.url):
@@ -968,14 +1004,43 @@ class InstagramScraper(BaseScraper):
                             full_post_url = href if href.startswith("http") else f"https://www.instagram.com{href}"
                             _IG_RATE_LIMITER.wait()
                             page.goto(full_post_url, wait_until="domcontentloaded", timeout=30000)
+                            page.wait_for_timeout(int(random.uniform(3500, 5000)))
+
+                # Untuk Reels, panel komentar baru terbuka setelah klik tombol Komentar/Comment
+                for sel in [
+                    'div[role="button"]:has(svg[aria-label*="Komentar"])',
+                    'div[role="button"]:has(svg[aria-label*="Comment"])',
+                    'svg[aria-label="Komentar"]',
+                    'svg[aria-label="Comment"]',
+                ]:
+                    try:
+                        btn = page.locator(sel).first
+                        if btn.count() > 0 and btn.is_visible(timeout=1500):
+                            btn.click(timeout=2500)
                             page.wait_for_timeout(int(random.uniform(3000, 4500)))
+                            break
+                    except Exception:
+                        pass
 
                 canonical_url = page.url
                 sc = self._extract_shortcode(canonical_url)
 
-                # Scroll manusiawi dengan jeda rate-limited
+                # Scroll manusiawi dengan jeda rate-limited (hanya jika belum cukup limit)
                 for _ in range(3):
-                    page.evaluate("window.scrollBy(0, 550)")
+                    if len(captured_json_comments) >= limit:
+                        break
+                    # Scroll modal/drawer komentar jika ada, jika tidak scroll window
+                    page.evaluate(
+                        """() => {
+                            const dialogs = Array.from(document.querySelectorAll('div[role="dialog"] div, section div'));
+                            const scrollable = dialogs.find(el => el.scrollHeight > el.clientHeight + 50 && el.clientHeight > 200);
+                            if (scrollable) {
+                                scrollable.scrollTop = scrollable.scrollHeight;
+                            } else {
+                                window.scrollBy(0, 600);
+                            }
+                        }"""
+                    )
                     page.wait_for_timeout(int(random.uniform(2000, 3500)))
 
                 seen = set()
@@ -1003,7 +1068,7 @@ class InstagramScraper(BaseScraper):
                             created_at=ts,
                             source_url=src_url,
                             likes=_parse_int_count(c.get("likes")),
-                            replies=0,
+                            replies=_parse_int_count(c.get("replies")),
                         )
                     )
                     if len(comments) >= limit:
@@ -1096,7 +1161,12 @@ class InstagramScraper(BaseScraper):
         username = self._extract_username(identifier)
 
         if shortcode:
-            target_url = f"https://www.instagram.com/p/{shortcode}/"
+            is_reel = "/reel/" in identifier.lower() or "/reels/" in identifier.lower()
+            target_url = (
+                f"https://www.instagram.com/reel/{shortcode}/"
+                if is_reel
+                else f"https://www.instagram.com/p/{shortcode}/"
+            )
         elif username:
             target_url = f"https://www.instagram.com/{username}/"
         else:
