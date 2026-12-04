@@ -44,7 +44,7 @@ export function useSentraSentiment(
         brand_name: params.brandName,
         platforms: params.platforms,
         since_hours: params.sinceHours || 24,
-        limit_per_platform: params.limitPerPlatform || 30,
+        limit_per_platform: Math.min(params.limitPerPlatform || 12, 20),
         brand_industry: params.brandIndustry,
         brand_positioning: params.brandPositioning,
         brand_values: params.brandValues,

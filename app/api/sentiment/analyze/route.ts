@@ -25,14 +25,18 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Anti-bot cap: batasi maksimal komentar per platform (default 12, maks 20)
+    const safeLimit = Math.max(1, Math.min(Number(body.limit_per_platform) || 12, 20))
+
     // Forward request to Python AI API
     const aiResponse = await fetch(`${AI_API_URL}/analyze`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
+      cache: "no-store",
       body: JSON.stringify({
         brand_name: body.brand_name,
         platforms: body.platforms,
-        limit_per_platform: body.limit_per_platform || 30,
+        limit_per_platform: safeLimit,
         engine: body.engine || "hybrid",
         brand_industry: body.brand_industry || "",
         brand_positioning: body.brand_positioning || "",

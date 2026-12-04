@@ -42,7 +42,7 @@ if not (os.getenv("LLM_API_KEY") or os.getenv("OPENROUTER_API_KEY") or os.getenv
     print("[WARNING] LLM_API_KEY / OPENROUTER_API_KEY / OPENAI_API_KEY not set. PR Consultant & Assistant will use fallback.")
 
 from inference import SentimentPredictor
-from scraper import scrape_comments_with_status
+from scraper import scrape_comments_with_status, reload_scraper_env
 from pr_consultant import get_pr_recommendations, get_detailed_pr_strategy
 from assistant import chat_with_assistant, generate_customer_reply
 from pulse_engine import (
@@ -160,7 +160,7 @@ class BusinessProfileRequest(BaseModel):
     values: Optional[List[str]] = Field(default_factory=list, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default_factory=list, max_length=10)
     default_engine: EngineType = Field(default="hybrid")
-    default_limit_per_platform: int = Field(default=30, ge=1, le=100)
+    default_limit_per_platform: int = Field(default=12, ge=1, le=20)
 
 
 class BusinessProfileUpdateRequest(BaseModel):
@@ -170,13 +170,13 @@ class BusinessProfileUpdateRequest(BaseModel):
     values: Optional[List[str]] = Field(default=None, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default=None, max_length=10)
     default_engine: Optional[EngineType] = Field(default=None)
-    default_limit_per_platform: Optional[int] = Field(default=None, ge=1, le=100)
+    default_limit_per_platform: Optional[int] = Field(default=None, ge=1, le=20)
 
 
 class AnalyzeRequest(BaseModel):
     brand_name: str = Field(..., min_length=1, max_length=100)
     platforms: List[PlatformConfig] = Field(default_factory=list, max_length=10)
-    limit_per_platform: int = Field(default=30, ge=1, le=100)
+    limit_per_platform: int = Field(default=12, ge=1, le=20)
     engine: EngineType = Field(default="hybrid")
     brand_industry: Optional[str] = Field(default="", max_length=100)
     brand_positioning: Optional[str] = Field(default="", max_length=500)
@@ -274,6 +274,7 @@ class InstagramConfigRequest(BaseModel):
     min_delay_sec: Optional[float] = Field(default=None, ge=1.0, le=30.0)
     max_delay_sec: Optional[float] = Field(default=None, ge=1.5, le=60.0)
     max_req_per_min: Optional[int] = Field(default=None, ge=1, le=30)
+    max_comments: Optional[int] = Field(default=None, ge=1, le=20)
 
 
 class TextInput(BaseModel):
@@ -723,12 +724,10 @@ async def root():
 
 @app.get("/health")
 async def health():
+    reload_scraper_env()
     predictor = SentimentPredictor()
-    try:
-        predictor.load_models()
-        model_loaded = True
-    except Exception:
-        model_loaded = False
+    model_loaded = predictor.is_available()
+    llm_ready = bool(os.getenv("LLM_API_KEY") or os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY"))
 
     indobert_ready = _is_indobert_available()
     engines = ["hybrid", "svm"] + (["indobert"] if indobert_ready else [])
@@ -736,7 +735,8 @@ async def health():
     return {
         "status": "healthy",
         "version": "2.5.0",
-        "model_loaded": model_loaded,
+        "model_loaded": model_loaded or llm_ready,
+        "local_svm_loaded": model_loaded,
         "indobert_available": indobert_ready,
         "available_engines": engines,
         "db_ready": True,
@@ -744,7 +744,7 @@ async def health():
         "action_tracker_enabled": True,
         "async_jobs_enabled": True,
         "assistant_enabled": True,
-        "llm_configured": bool(os.getenv("LLM_API_KEY") or os.getenv("OPENROUTER_API_KEY") or os.getenv("OPENAI_API_KEY")),
+        "llm_configured": llm_ready,
         "llm_model": os.getenv("LLM_MODEL") or os.getenv("OPENROUTER_MODEL") or "vikey/plan",
         "llm_base_url": os.getenv("LLM_BASE_URL") or os.getenv("OPENROUTER_BASE_URL") or "https://api-plan.vikey.ai/v1",
         "instagram_session_configured": bool(os.getenv("INSTAGRAM_SESSION_ID")),
@@ -753,6 +753,7 @@ async def health():
             "min_delay_sec": float(os.getenv("INSTAGRAM_MIN_DELAY_SEC", "2.5")),
             "max_delay_sec": float(os.getenv("INSTAGRAM_MAX_DELAY_SEC", "5.5")),
             "max_req_per_min": int(os.getenv("INSTAGRAM_MAX_REQ_PER_MIN", "10")),
+            "max_comments": int(os.getenv("INSTAGRAM_MAX_COMMENTS", "12")),
         },
         "timestamp": datetime.now().isoformat(),
     }
@@ -1022,6 +1023,7 @@ async def api_delete_brand(brand_name: str):
 
 @app.get("/config/instagram")
 async def get_instagram_config():
+    reload_scraper_env()
     sid = (os.getenv("INSTAGRAM_SESSION_ID") or "").strip()
     csrf = (os.getenv("INSTAGRAM_CSRF_TOKEN") or "").strip()
     return {
@@ -1032,6 +1034,7 @@ async def get_instagram_config():
         "min_delay_sec": float(os.getenv("INSTAGRAM_MIN_DELAY_SEC", "2.5")),
         "max_delay_sec": float(os.getenv("INSTAGRAM_MAX_DELAY_SEC", "5.5")),
         "max_req_per_min": int(os.getenv("INSTAGRAM_MAX_REQ_PER_MIN", "10")),
+        "max_comments": int(os.getenv("INSTAGRAM_MAX_COMMENTS", "12")),
     }
 
 
@@ -1048,6 +1051,8 @@ async def update_instagram_config(payload: InstagramConfigRequest):
         updates["INSTAGRAM_MAX_DELAY_SEC"] = str(payload.max_delay_sec)
     if payload.max_req_per_min is not None:
         updates["INSTAGRAM_MAX_REQ_PER_MIN"] = str(payload.max_req_per_min)
+    if payload.max_comments is not None:
+        updates["INSTAGRAM_MAX_COMMENTS"] = str(max(1, min(payload.max_comments, 20)))
 
     if updates:
         _persist_env_updates(updates)
@@ -1256,7 +1261,9 @@ async def send_test_alert(payload: AlertTestRequest):
 
 
 @app.post("/analyze")
-async def analyze_realtime(request: AnalyzeRequest):
+def analyze_realtime(request: AnalyzeRequest):
+    """Jalankan pipeline di worker threadpool FastAPI agar tidak memblokir event loop utama."""
+    reload_scraper_env()
     try:
         return _execute_analysis_pipeline(request)
     except HTTPException:

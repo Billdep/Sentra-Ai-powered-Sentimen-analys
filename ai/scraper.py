@@ -24,7 +24,7 @@ import threading
 from collections import deque
 from pathlib import Path
 from typing import List, Dict, Optional, Tuple
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from dataclasses import dataclass, field
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse, parse_qs, quote_plus, unquote
@@ -32,15 +32,32 @@ from urllib.parse import urlparse, parse_qs, quote_plus, unquote
 import requests
 from bs4 import BeautifulSoup
 
-# Load ai/.env automatically without external dotenv dependency
+# Load & hot-reload ai/.env automatically without external dotenv dependency
 _ENV_PATH = Path(__file__).parent / ".env"
-if _ENV_PATH.exists():
-    with open(_ENV_PATH, "r", encoding="utf-8") as _f:
-        for _line in _f:
-            _line = _line.strip()
-            if _line and not _line.startswith("#") and "=" in _line:
-                _k, _v = _line.split("=", 1)
-                os.environ.setdefault(_k.strip(), _v.strip().strip('"').strip("'"))
+_ENV_MTIME: float = 0.0
+
+
+def reload_scraper_env() -> None:
+    """Reload ai/.env whenever the file changes on disk so credentials update live."""
+    global _ENV_MTIME
+    try:
+        if not _ENV_PATH.exists():
+            return
+        mtime = _ENV_PATH.stat().st_mtime
+        if mtime <= _ENV_MTIME:
+            return
+        with open(_ENV_PATH, "r", encoding="utf-8") as _f:
+            for _line in _f:
+                _line = _line.strip()
+                if _line and not _line.startswith("#") and "=" in _line:
+                    _k, _v = _line.split("=", 1)
+                    os.environ[_k.strip()] = _v.strip().strip('"').strip("'")
+        _ENV_MTIME = mtime
+    except Exception:
+        pass
+
+
+reload_scraper_env()
 
 try:
     from models.comment import Comment
@@ -110,6 +127,50 @@ def _parse_int_count(val) -> int:
         return num * mult
     digits = re.sub(r"[^\d]", "", str(val))
     return int(digits) if digits else 0
+
+
+def _parse_relative_time_str(raw: Optional[str]) -> Optional[datetime]:
+    """Konversi teks waktu relatif (ID/EN) seperti '2 jam lalu' / '3 days ago' ke UTC datetime."""
+    if not raw:
+        return None
+    s = raw.strip().lower()
+    now = datetime.now(timezone.utc)
+    if any(k in s for k in ("baru saja", "just now", "beberapa detik", "moments ago")):
+        return now
+    # Tangani 'sehari', 'seminggu', 'sebulan', 'setahun', 'a day', 'an hour'
+    if re.search(r"\b(semenit|a minute)\b", s):
+        return now - timedelta(minutes=1)
+    if re.search(r"\b(sejam|an hour)\b", s):
+        return now - timedelta(hours=1)
+    if re.search(r"\b(sehari|kemarin|yesterday|a day)\b", s):
+        return now - timedelta(days=1)
+    if re.search(r"\b(seminggu|a week)\b", s):
+        return now - timedelta(weeks=1)
+    if re.search(r"\b(sebulan|a month)\b", s):
+        return now - timedelta(days=30)
+    if re.search(r"\b(setahun|a year)\b", s):
+        return now - timedelta(days=365)
+
+    m = re.search(r"(\d+)\s*(detik|sec|menit|min|jam|hour|hari|day|minggu|week|bulan|month|tahun|year)", s)
+    if not m:
+        return None
+    val = int(m.group(1))
+    unit = m.group(2)
+    if unit.startswith(("detik", "sec")):
+        return now - timedelta(seconds=val)
+    if unit.startswith(("menit", "min")):
+        return now - timedelta(minutes=val)
+    if unit.startswith(("jam", "hour")):
+        return now - timedelta(hours=val)
+    if unit.startswith(("hari", "day")):
+        return now - timedelta(days=val)
+    if unit.startswith(("minggu", "week")):
+        return now - timedelta(weeks=val)
+    if unit.startswith(("bulan", "month")):
+        return now - timedelta(days=val * 30)
+    if unit.startswith(("tahun", "year")):
+        return now - timedelta(days=val * 365)
+    return None
 
 
 class BaseScraper:
@@ -395,18 +456,48 @@ class GoogleReviewScraper(BaseScraper):
                         if tab.is_visible(timeout=2500):
                             tab.click()
                             clicked_tab = True
-                            page.wait_for_timeout(2500)
+                            page.wait_for_timeout(2200)
                             break
                     except Exception:
                         pass
 
-                # Scroll container ulasan untuk memuat hingga `limit` ulasan
-                scroll_rounds = max(3, min(12, (limit // 5) + 2))
+                # Pilih urutan "Terbaru" / "Newest" agar ulasan yang ditarik benar-benar real-time
+                for sort_sel in [
+                    'button[aria-label*="Urutkan"]',
+                    'button[aria-label*="Sort"]',
+                    'button[data-value="Urutkan"]',
+                    'button[data-value="Sort"]',
+                    'button:has-text("Urutkan")',
+                    'button:has-text("Sort")',
+                ]:
+                    try:
+                        sort_btn = page.locator(sort_sel).first
+                        if sort_btn.is_visible(timeout=1500):
+                            sort_btn.click()
+                            page.wait_for_timeout(900)
+                            for newest_sel in [
+                                'div[role="menuitemradio"]:has-text("Terbaru")',
+                                'div[role="menuitemradio"]:has-text("Newest")',
+                                'li[role="menuitemradio"]:has-text("Terbaru")',
+                                'li[role="menuitemradio"]:has-text("Newest")',
+                            ]:
+                                opt = page.locator(newest_sel).first
+                                if opt.is_visible(timeout=1200):
+                                    opt.click()
+                                    page.wait_for_timeout(2000)
+                                    break
+                            break
+                    except Exception:
+                        pass
+
+                # Anti-bot safe cap: batasi jumlah ulasan & scroll agar natural
+                safe_limit = min(limit, 15)
+                scroll_rounds = max(1, min(3, (safe_limit // 6) + 1))
                 for _ in range(scroll_rounds):
                     # Klik tombol "Lainnya" / "More" agar teks ulasan penuh
                     try:
                         more_buttons = page.locator("button.w8nwRe")
-                        count_more = min(more_buttons.count(), 15)
+                        count_more = min(more_buttons.count(), 10)
                         for idx in range(count_more):
                             try:
                                 more_buttons.nth(idx).click(timeout=500)
@@ -416,7 +507,7 @@ class GoogleReviewScraper(BaseScraper):
                         pass
 
                     cards_count = page.locator("div.jftiEf").count()
-                    if cards_count >= limit:
+                    if cards_count >= safe_limit:
                         break
 
                     # Scroll scrollable panel
@@ -427,11 +518,11 @@ class GoogleReviewScraper(BaseScraper):
                             if (target) target.scrollTop = target.scrollHeight;
                         }"""
                     )
-                    page.wait_for_timeout(1200)
+                    page.wait_for_timeout(int(random.uniform(1400, 2300)))
 
                 canonical_url = page.url
 
-                # Ekstrak ulasan dari DOM
+                # Ekstrak ulasan beserta waktu relatif asli dari DOM
                 extracted = page.evaluate(
                     """(maxCount) => {
                         const cards = Array.from(document.querySelectorAll('div.jftiEf'));
@@ -442,15 +533,17 @@ class GoogleReviewScraper(BaseScraper):
                             if (!text) continue;
                             const authorEl = card.querySelector('div.d4r55');
                             const author = authorEl ? authorEl.innerText.trim() : 'Google Reviewer';
+                            const timeEl = card.querySelector('span.rsqaWe');
+                            const relTime = timeEl ? timeEl.innerText.trim() : '';
                             const reviewId = card.getAttribute('data-review-id') || '';
                             const likeEl = card.querySelector('span.pkWtMe');
                             const likes = likeEl ? likeEl.innerText.trim() : '0';
-                            out.push({ id: reviewId, user: author, text, likes });
+                            out.push({ id: reviewId, user: author, text, likes, relTime });
                             if (out.length >= maxCount) break;
                         }
                         return out;
                     }""",
-                    limit,
+                    safe_limit,
                 )
 
                 seen = set()
@@ -468,7 +561,7 @@ class GoogleReviewScraper(BaseScraper):
                             platform=self.platform,
                             user=item.get("user") or "Google Reviewer",
                             text=text,
-                            created_at=None,
+                            created_at=_parse_relative_time_str(item.get("relTime")),
                             source_url=canonical_url,
                             likes=_parse_int_count(item.get("likes")),
                             replies=0,
@@ -601,11 +694,23 @@ class InstagramScraper(BaseScraper):
 
     @property
     def session_id(self) -> str:
+        reload_scraper_env()
         return (self._explicit_session_id or os.getenv("INSTAGRAM_SESSION_ID") or "").strip()
 
     @property
     def csrf_token(self) -> str:
+        reload_scraper_env()
         return (self._explicit_csrf_token or os.getenv("INSTAGRAM_CSRF_TOKEN") or "").strip()
+
+    @staticmethod
+    def _safe_comment_cap(requested_limit: int) -> int:
+        """Anti-bot cap: batasi maksimal komentar Instagram per scrape (default 12, maks 20)."""
+        try:
+            env_cap = int(os.getenv("INSTAGRAM_MAX_COMMENTS", "12"))
+        except ValueError:
+            env_cap = 12
+        hard_cap = max(1, min(env_cap, 20))
+        return max(1, min(requested_limit, hard_cap))
 
     @staticmethod
     def _extract_ds_user_id(session_id: str) -> str:
@@ -666,7 +771,12 @@ class InstagramScraper(BaseScraper):
                 "Accept": "*/*",
                 "Accept-Language": "id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7",
                 "X-IG-App-ID": self.IG_WEB_APP_ID,
+                "X-ASBD-ID": "129477",
+                "X-IG-WWW-Claim": "0",
                 "X-Requested-With": "XMLHttpRequest",
+                "Sec-Fetch-Site": "same-origin",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Dest": "empty",
                 "Origin": "https://www.instagram.com",
                 "Referer": "https://www.instagram.com/",
             }
@@ -753,14 +863,16 @@ class InstagramScraper(BaseScraper):
 
         comments: List[ScrapedComment] = []
         seen = set()
-        per_post_limit = max(5, (limit + len(targets) - 1) // len(targets))
+        per_post_limit = max(3, (limit + len(targets) - 1) // len(targets))
+        confirmed_empty_by_api = False
 
         for media_id, sc in targets:
             if len(comments) >= limit:
                 break
             next_min_id: Optional[str] = None
             post_collected = 0
-            max_pages = 4
+            # Anti-bot: maksimal 1 halaman (1 request tunggal) untuk <=15 komentar, maks 2 halaman jika >15
+            max_pages = 1 if per_post_limit <= 15 else 2
 
             for _ in range(max_pages):
                 if len(comments) >= limit or post_collected >= per_post_limit:
@@ -803,8 +915,13 @@ class InstagramScraper(BaseScraper):
                 if data.get("require_login") or data.get("message") == "challenge_required":
                     return comments, "Sesi Instagram memerlukan verifikasi ulang (login/challenge_required)."
 
+                if data.get("comments_disabled"):
+                    return [], "Komentar dinonaktifkan pada postingan Instagram tersebut."
+
                 raw_list = data.get("comments") or []
                 if not raw_list:
+                    if data.get("status") == "ok":
+                        confirmed_empty_by_api = True
                     break
 
                 for c in raw_list:
@@ -849,6 +966,12 @@ class InstagramScraper(BaseScraper):
                 if not next_min_id:
                     break
 
+        comments.sort(
+            key=lambda item: item.created_at or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=True,
+        )
+        if not comments and confirmed_empty_by_api:
+            return [], "Postingan Instagram ditemukan, namun belum memiliki komentar publik."
         return comments, None
 
     def _scrape_via_playwright(self, target_url: str, limit: int) -> List[ScrapedComment]:
@@ -861,7 +984,7 @@ class InstagramScraper(BaseScraper):
         with sync_playwright() as p:
             browser = p.chromium.launch(
                 headless=True,
-                args=["--no-sandbox"],
+                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
             )
             context = browser.new_context(
                 user_agent=DEFAULT_USER_AGENT,
@@ -1025,11 +1148,10 @@ class InstagramScraper(BaseScraper):
                 canonical_url = page.url
                 sc = self._extract_shortcode(canonical_url)
 
-                # Scroll manusiawi dengan jeda rate-limited (hanya jika belum cukup limit)
-                for _ in range(3):
+                # Anti-bot: maksimal 1 scroll ringan (0 scroll jika komentar awal sudah cukup)
+                for _ in range(1):
                     if len(captured_json_comments) >= limit:
                         break
-                    # Scroll modal/drawer komentar jika ada, jika tidak scroll window
                     page.evaluate(
                         """() => {
                             const dialogs = Array.from(document.querySelectorAll('div[role="dialog"] div, section div'));
@@ -1037,11 +1159,11 @@ class InstagramScraper(BaseScraper):
                             if (scrollable) {
                                 scrollable.scrollTop = scrollable.scrollHeight;
                             } else {
-                                window.scrollBy(0, 600);
+                                window.scrollBy(0, 500);
                             }
                         }"""
                     )
-                    page.wait_for_timeout(int(random.uniform(2000, 3500)))
+                    page.wait_for_timeout(int(random.uniform(2200, 3600)))
 
                 seen = set()
                 for c in captured_json_comments:
@@ -1153,10 +1275,12 @@ class InstagramScraper(BaseScraper):
                 break
         return comments
 
-    def scrape(self, identifier: str, limit: int = 30) -> Tuple[List[ScrapedComment], str]:
+    def scrape(self, identifier: str, limit: int = 15) -> Tuple[List[ScrapedComment], str]:
+        reload_scraper_env()
         if not identifier or not identifier.strip():
             return [], "URL postingan atau profil Instagram kosong."
 
+        safe_limit = self._safe_comment_cap(limit)
         shortcode = self._extract_shortcode(identifier)
         username = self._extract_username(identifier)
 
@@ -1177,44 +1301,58 @@ class InstagramScraper(BaseScraper):
         # Stage 1: Direct Authenticated Web API (sessionid + csrftoken + rate limiter)
         if self.session_id:
             try:
-                api_comments, api_warning = self._scrape_via_web_api(shortcode, username, limit)
+                api_comments, api_warning = self._scrape_via_web_api(shortcode, username, safe_limit)
                 if api_comments:
                     mode_note = "sessionid + csrftoken" if self.csrf_token else "sessionid + auto-csrf"
                     return (
-                        api_comments,
-                        f"Berhasil menarik {len(api_comments)} komentar nyata Instagram secara realtime ({mode_note}, rate-limited).",
+                        api_comments[:safe_limit],
+                        f"Berhasil menarik {len(api_comments[:safe_limit])} komentar terbaru Instagram ({mode_note}, anti-bot limit={safe_limit}).",
                     )
             except Exception as e:
                 api_warning = str(e)
                 logger.warning(f"Instagram Web API error: {e}")
 
-            # Jika terkena HTTP 429 (rate limit) atau 401/403 (sesi ditolak/kedaluwarsa),
-            # HENTIKAN segera — jangan ulangi request via Playwright agar akun tetap aman.
+            # HENTIKAN segera jika terkena HTTP 429, 401/403, challenge, atau sudah dikonfirmasi kosong
+            # agar tidak memicu request berulang yang mencurigakan bagi anti-bot Instagram.
             if api_warning and any(
                 kw in api_warning.lower()
-                for kw in ("429", "rate limit", "kedaluwarsa", "ditolak", "login", "challenge")
+                for kw in (
+                    "429",
+                    "rate limit",
+                    "kedaluwarsa",
+                    "ditolak",
+                    "login",
+                    "challenge",
+                    "dinonaktifkan",
+                    "belum memiliki komentar",
+                )
             ):
                 return [], f"Instagram: {api_warning}"
 
         # Stage 2: Playwright dengan injeksi sessionid + csrftoken + jeda manusiawi
         try:
-            pw_comments = self._scrape_via_playwright(target_url, limit)
+            pw_comments = self._scrape_via_playwright(target_url, safe_limit)
             if pw_comments:
+                pw_comments.sort(
+                    key=lambda item: item.created_at or datetime.min.replace(tzinfo=timezone.utc),
+                    reverse=True,
+                )
                 return (
-                    pw_comments,
-                    f"Berhasil menarik {len(pw_comments)} komentar nyata dari Instagram (Playwright session).",
+                    pw_comments[:safe_limit],
+                    f"Berhasil menarik {len(pw_comments[:safe_limit])} komentar terbaru dari Instagram (Playwright session, anti-bot limit={safe_limit}).",
                 )
         except Exception as e:
             logger.warning(f"Instagram Playwright error: {e}")
 
-        # Stage 3: Fallback Instaloader (jika shortcode tersedia)
-        if shortcode:
+        # Stage 3: Fallback Instaloader HANYA jika tanpa session_id
+        # (Mencampur User-Agent Instaloader & Chrome pada sessionid yang sama berisiko memicu deteksi bot)
+        if shortcode and not self.session_id:
             try:
-                il_comments = self._scrape_via_instaloader(shortcode, limit)
+                il_comments = self._scrape_via_instaloader(shortcode, safe_limit)
                 if il_comments:
                     return (
-                        il_comments,
-                        f"Berhasil menarik {len(il_comments)} komentar nyata dari Instagram (Instaloader).",
+                        il_comments[:safe_limit],
+                        f"Berhasil menarik {len(il_comments[:safe_limit])} komentar nyata dari Instagram (Instaloader).",
                     )
             except Exception as e:
                 logger.warning(f"Instagram Instaloader error: {e}")
@@ -1607,17 +1745,19 @@ def _serialize_comments(comments: List[ScrapedComment]) -> List[Dict]:
 
 def scrape_comments_with_status(
     platform_configs: List[Dict[str, str]],
-    limit: int = 30,
+    limit: int = 15,
 ) -> Tuple[List[Dict], List[Dict]]:
-    """Scrape paralel 100% data nyata + kembalikan status per platform."""
+    """Scrape paralel 100% data nyata + kembalikan status per platform (dengan batas anti-bot aman)."""
+    reload_scraper_env()
+    safe_limit = max(1, min(int(limit or 15), 20))
     scraper = MultiPlatformScraper()
-    comments, status = scraper.scrape_all_with_status(platform_configs, limit)
+    comments, status = scraper.scrape_all_with_status(platform_configs, safe_limit)
     return _serialize_comments(comments), status
 
 
 def scrape_comments(
     platform_configs: List[Dict[str, str]],
-    limit: int = 30,
+    limit: int = 15,
 ) -> List[Dict]:
     """Convenience function kompatibel mundur untuk scraping 100% data nyata."""
     comments, _ = scrape_comments_with_status(platform_configs, limit)

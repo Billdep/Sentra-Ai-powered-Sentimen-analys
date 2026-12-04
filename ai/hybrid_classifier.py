@@ -49,7 +49,10 @@ class HybridSentimentEngine:
         self.margin_threshold = margin_threshold
         self.enable_llm_fallback = enable_llm_fallback
         
-        # Muat ai/.env jika env belum diset
+        self._refresh_llm_client()
+
+    def _refresh_llm_client(self) -> None:
+        """Muat ulang ai/.env jika berubah dan pastikan LLM client siap."""
         env_path = os.path.join(os.path.dirname(__file__), ".env")
         if os.path.exists(env_path):
             with open(env_path, "r", encoding="utf-8") as f:
@@ -57,40 +60,45 @@ class HybridSentimentEngine:
                     line = line.strip()
                     if line and not line.startswith("#") and "=" in line:
                         k, v = line.split("=", 1)
-                        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+                        os.environ[k.strip()] = v.strip().strip('"').strip("'")
 
-        # Inisialisasi OpenAI-compatible LLM client (Vikey / OpenRouter / OpenAI)
-        self.api_key = (
+        new_key = (
             os.getenv("LLM_API_KEY")
             or os.getenv("OPENROUTER_API_KEY")
             or os.getenv("OPENAI_API_KEY")
         )
-        self.base_url = (
+        new_base = (
             os.getenv("LLM_BASE_URL")
             or os.getenv("OPENROUTER_BASE_URL")
             or "https://api-plan.vikey.ai/v1"
         )
-        self.model = (
+        new_model = (
             os.getenv("LLM_MODEL")
             or os.getenv("OPENROUTER_MODEL")
             or "vikey/plan"
         )
-        
-        self.llm_client = None
-        if self.api_key and OpenAI:
-            try:
-                client_kwargs = {
-                    "api_key": self.api_key,
-                    "base_url": self.base_url,
-                }
-                if "openrouter.ai" in self.base_url:
-                    client_kwargs["default_headers"] = {
-                        "HTTP-Referer": "https://sentra.app",
-                        "X-Title": "SENTRA Hybrid Classifier"
+
+        if new_key != getattr(self, "api_key", None) or new_base != getattr(self, "base_url", None) or self.llm_client is None:
+            self.api_key = new_key
+            self.base_url = new_base
+            self.model = new_model
+            self.llm_client = None
+            if self.api_key and OpenAI:
+                try:
+                    client_kwargs = {
+                        "api_key": self.api_key,
+                        "base_url": self.base_url,
                     }
-                self.llm_client = OpenAI(**client_kwargs)
-            except Exception as e:
-                logger.warning(f"Gagal inisialisasi LLM client: {e}")
+                    if "openrouter.ai" in self.base_url:
+                        client_kwargs["default_headers"] = {
+                            "HTTP-Referer": "https://sentra.app",
+                            "X-Title": "SENTRA Hybrid Classifier",
+                        }
+                    self.llm_client = OpenAI(**client_kwargs)
+                except Exception as e:
+                    logger.warning(f"Gagal inisialisasi LLM client: {e}")
+        else:
+            self.model = new_model
 
     def is_ambiguous(self, result: Dict) -> bool:
         """Cek apakah hasil prediksi LinearSVC ambigu dan membutuhkan verifikasi LLM."""
@@ -100,6 +108,10 @@ class HybridSentimentEngine:
         conf = result.get("confidence_score", 0.0)
         all_scores = result.get("all_scores", {})
         
+        # 0. Jika berasal dari fallback lexicon (model lokal .joblib belum ada), verifikasi dengan LLM
+        if result.get("fallback_lexicon"):
+            return True
+
         # 1. Decision score terlalu rendah mendekati hyperplane nol
         if conf < self.confidence_threshold:
             return True
@@ -175,6 +187,7 @@ class HybridSentimentEngine:
 
     def predict(self, text: str) -> Dict:
         """Prediksi sentimen untuk teks tunggal dengan verifikasi otomatis jika ambigu."""
+        self._refresh_llm_client()
         res = self.local_predictor.predict(text)
         if self.enable_llm_fallback and self.is_ambiguous(res) and self.llm_client:
             verified = self.verify_with_llm_batch([res])
@@ -184,10 +197,11 @@ class HybridSentimentEngine:
     def predict_batch(self, texts: List[str]) -> List[Dict]:
         """
         Prediksi batch cepat:
-        1. Prediksi semua teks dengan model lokal.
-        2. Kumpulkan yang ambigu.
-        3. Kirim hanya yang ambigu ke LLM dalam 1 panggilan cepat.
+        1. Prediksi semua teks dengan model lokal (atau lexicon jika .joblib belum ada).
+        2. Kumpulkan yang ambigu / belum terverifikasi model lokal.
+        3. Kirim ke LLM dalam 1 panggilan batch cepat.
         """
+        self._refresh_llm_client()
         results = [self.local_predictor.predict(t) for t in texts]
         
         if not self.enable_llm_fallback or not self.llm_client:

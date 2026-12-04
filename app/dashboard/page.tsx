@@ -95,6 +95,8 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("dashboard")
   const [brandData, setBrandData] = useState<BrandData | null>(null)
   const [selectedEngine, setSelectedEngine] = useState<SentraEngine>("hybrid")
+  const [commentLimit, setCommentLimit] = useState<number>(12)
+  const [autoRefreshMin, setAutoRefreshMin] = useState<number>(0)
 
   // Main API state
   const [data, setData] = useState<SentraApiResponse | null>(null)
@@ -144,6 +146,7 @@ export default function Dashboard() {
     min_delay_sec: number
     max_delay_sec: number
     max_req_per_min: number
+    max_comments?: number
   }>({
     session_configured: false,
     session_preview: "",
@@ -152,6 +155,7 @@ export default function Dashboard() {
     min_delay_sec: 2.5,
     max_delay_sec: 5.5,
     max_req_per_min: 10,
+    max_comments: 12,
   })
   const [igSessionInput, setIgSessionInput] = useState("")
   const [igCsrfInput, setIgCsrfInput] = useState("")
@@ -197,6 +201,7 @@ export default function Dashboard() {
           min_delay_sec: Number(igStatus.min_delay_sec) || 2.5,
           max_delay_sec: Number(igStatus.max_delay_sec) || 5.5,
           max_req_per_min: Number(igStatus.max_req_per_min) || 10,
+          max_comments: Math.min(Math.max(Number(igStatus.max_comments) || 12, 1), 20),
         }),
       })
       if (res.ok) {
@@ -214,9 +219,10 @@ export default function Dashboard() {
   }
 
   const fetchSentimentData = useCallback(
-    async (brand: BrandData, engine: SentraEngine) => {
+    async (brand: BrandData, engine: SentraEngine, limitOverride?: number) => {
       setLoading(true)
       setError(null)
+      const safeLimit = Math.min(Math.max(limitOverride ?? commentLimit ?? 12, 1), 20)
 
       try {
         const response = await fetch("/api/sentiment/analyze", {
@@ -225,7 +231,7 @@ export default function Dashboard() {
           body: JSON.stringify({
             brand_name: brand.name,
             platforms: brand.platforms,
-            limit_per_platform: 30,
+            limit_per_platform: safeLimit,
             engine,
             brand_industry: brand.industry,
             brand_positioning: brand.positioning,
@@ -248,7 +254,7 @@ export default function Dashboard() {
         setLoading(false)
       }
     },
-    [fetchHistoryAndAlerts]
+    [fetchHistoryAndAlerts, commentLimit]
   )
 
   useEffect(() => {
@@ -259,7 +265,9 @@ export default function Dashboard() {
     }
 
     const storedEngine = (localStorage.getItem("sentra_engine") as SentraEngine) || "hybrid"
+    const storedLimit = Math.min(Math.max(Number(localStorage.getItem("sentra_limit")) || 12, 1), 20)
     setSelectedEngine(storedEngine)
+    setCommentLimit(storedLimit)
 
     const brand = JSON.parse(stored) as BrandData
     setBrandData(brand)
@@ -272,8 +280,21 @@ export default function Dashboard() {
         ? brand.platforms.map((p) => ({ platform: p.platform, url: p.url }))
         : [],
     })
-    fetchSentimentData(brand, storedEngine)
-  }, [router, fetchSentimentData])
+    fetchSentimentData(brand, storedEngine, storedLimit)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [router])
+
+  // Polite Real-Time Auto-Refresh (minimal 5 menit agar aman dari deteksi bot)
+  useEffect(() => {
+    if (!autoRefreshMin || autoRefreshMin < 5 || !brandData) return
+    const intervalMs = autoRefreshMin * 60 * 1000
+    const timer = setInterval(async () => {
+      setRefreshing(true)
+      await fetchSentimentData(brandData, selectedEngine, commentLimit)
+      setRefreshing(false)
+    }, intervalMs)
+    return () => clearInterval(timer)
+  }, [autoRefreshMin, brandData, selectedEngine, commentLimit, fetchSentimentData])
 
   const handleRefresh = async () => {
     if (!brandData || refreshing) return
@@ -561,6 +582,48 @@ export default function Dashboard() {
                   {opt.label}
                 </option>
               ))}
+            </select>
+          </div>
+
+          {/* Anti-Bot Comment Limit & Polite Real-Time Auto-Sync */}
+          <div className="hidden xl:flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1">
+            <span className="text-[11px] font-semibold text-emerald-800">Anti-Bot Limit:</span>
+            <select
+              aria-label="Comment Limit"
+              value={commentLimit}
+              disabled={refreshing}
+              onChange={(e) => {
+                const v = Number(e.target.value)
+                setCommentLimit(v)
+                localStorage.setItem("sentra_limit", String(v))
+              }}
+              className="bg-transparent text-xs font-semibold text-emerald-700 focus:outline-none cursor-pointer"
+            >
+              <option value={5}>5 komen</option>
+              <option value={10}>10 komen</option>
+              <option value={12}>12 komen (Aman)</option>
+              <option value={15}>15 komen</option>
+              <option value={20}>20 komen (Maks)</option>
+            </select>
+          </div>
+
+          <div className="hidden md:flex items-center gap-1.5 bg-gray-100 border border-gray-200 rounded-md px-2.5 py-1">
+            <span
+              className={`w-2 h-2 rounded-full ${
+                autoRefreshMin > 0 ? "bg-emerald-500 animate-pulse" : "bg-gray-400"
+              }`}
+            />
+            <select
+              aria-label="Real-Time Polling Interval"
+              value={autoRefreshMin}
+              disabled={refreshing}
+              onChange={(e) => setAutoRefreshMin(Number(e.target.value))}
+              className="bg-transparent text-xs font-medium text-gray-700 focus:outline-none cursor-pointer"
+            >
+              <option value={0}>Sync: Manual</option>
+              <option value={5}>Live: tiap 5 mnt</option>
+              <option value={10}>Live: tiap 10 mnt</option>
+              <option value={15}>Live: tiap 15 mnt</option>
             </select>
           </div>
 
@@ -1439,7 +1502,24 @@ export default function Dashboard() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+                    <div>
+                      <Label htmlFor="igMaxComments">Max Komen / Scrape (Anti-Bot)</Label>
+                      <Input
+                        id="igMaxComments"
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={igStatus.max_comments ?? 12}
+                        onChange={(e) =>
+                          setIgStatus({
+                            ...igStatus,
+                            max_comments: Math.min(Math.max(Number(e.target.value) || 12, 1), 20),
+                          })
+                        }
+                        className="mt-1"
+                      />
+                    </div>
                     <div>
                       <Label htmlFor="igMinDelay">Min Delay / Request (detik)</Label>
                       <Input
