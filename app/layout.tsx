@@ -1,15 +1,24 @@
 import type React from "react"
-import type { Metadata } from "next"
-import { Inter } from "next/font/google"
+import type { Metadata, Viewport } from "next"
+import { Inter, JetBrains_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "next-themes"
 
-const inter = Inter({ subsets: ["latin"] })
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["500"],
+  variable: "--font-jetbrains-mono",
+})
 
 export const metadata: Metadata = {
-  title: "SENTRA by Roxvest — AI-Powered Sentiment & Crisis Detection",
+  title: "SENTRA by Roxvest — AI Sentiment Analysis & PR Crisis Management",
   description:
-    "SENTRA monitors digital conversations in real-time, detects sentiment spikes, and guides your team with AI-powered insights.",
+    "Real-time sentiment intelligence across YouTube, Google Maps, Instagram, and X. Catch negative complaint spikes early and deploy AI-drafted PR responses.",
+}
+
+export const viewport: Viewport = {
+  colorScheme: "light dark",
 }
 
 export default function RootLayout({
@@ -18,8 +27,8 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
-      <body className={inter.className}>
+    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${jetbrainsMono.variable}`}>
+      <body className={`${inter.className} antialiased`}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
           {children}
         </ThemeProvider>

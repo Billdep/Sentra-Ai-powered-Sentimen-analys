@@ -1,30 +1,16 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { 
-  Building2, 
-  Instagram, 
-  Youtube,
-  Search,
-  Plus,
-  X,
-  Loader2,
-  ArrowRight,
-  Store,
-  Star,
-  Globe
-} from "lucide-react"
-import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
+import { ArrowLeft, ArrowRight, Check, Loader2, Plus, X } from "lucide-react"
+import { ThemeToggle } from "@/components/theme-toggle"
+import { PlatformIcon } from "@/components/dashboard/PlatformIcon"
+import type { SentraEngine } from "@/types/sentra"
 
 interface PlatformLink {
   platform: string
   url: string
-  icon: React.ReactNode
 }
 
 interface BrandData {
@@ -35,11 +21,37 @@ interface BrandData {
   platforms: PlatformLink[]
 }
 
-const PLATFORM_OPTIONS = [
-  { id: "youtube", name: "YouTube (Video atau Channel)", icon: <Youtube className="h-5 w-5" />, placeholder: "Link video spesifik (https://youtube.com/watch?v=...) atau link channel (@channel)" },
-  { id: "google", name: "Google Maps Review", icon: <Star className="h-5 w-5" />, placeholder: "https://maps.app.goo.gl/... atau URL ulasan / pencarian Maps" },
-  { id: "instagram", name: "Instagram (Postingan Ulasan)", icon: <Instagram className="h-5 w-5" />, placeholder: "https://instagram.com/p/SHORTCODE/ (disarankan link postingan langsung)" },
-  { id: "twitter", name: "X (Twitter)", icon: <span className="text-lg">𝕏</span>, placeholder: "https://x.com/username atau @username" },
+const PLATFORM_CARDS = [
+  {
+    id: "youtube",
+    name: "YouTube",
+    hint: "https://youtube.com/watch?v=... or @channel",
+    placeholder: "Paste YouTube URL or @handle",
+  },
+  {
+    id: "google",
+    name: "Google Maps Reviews",
+    hint: "https://maps.app.goo.gl/... or outlet name",
+    placeholder: "Paste Google Maps link",
+  },
+  {
+    id: "instagram",
+    name: "Instagram Post/Reel",
+    hint: "https://instagram.com/p/... or @handle",
+    placeholder: "Paste Instagram URL or @handle",
+  },
+  {
+    id: "twitter",
+    name: "X / Twitter",
+    hint: "https://x.com/user/status/... or @handle",
+    placeholder: "Paste X thread URL or @handle",
+  },
+] as const
+
+const ENGINE_CARDS: { id: SentraEngine; title: string; badge: string; highlight?: boolean }[] = [
+  { id: "hybrid", title: "Hybrid SVM+LLM", badge: "Recommended", highlight: true },
+  { id: "indobert", title: "IndoBERT Transformer", badge: "Deep Bahasa NLP" },
+  { id: "svm", title: "Local SVM", badge: "Fastest" },
 ]
 
 const INDUSTRY_OPTIONS = [
@@ -54,196 +66,343 @@ const INDUSTRY_OPTIONS = [
   "Entertainment",
   "Automotive",
   "Real Estate",
-  "Other"
+  "Other",
 ]
 
 export default function BrandSetupPage() {
   const router = useRouter()
-  const [step, setStep] = useState(1)
-  const [loading, setLoading] = useState(false)
+  const [step, setStep] = useState<1 | 2 | 3>(1)
   const [analyzing, setAnalyzing] = useState(false)
-  
+  const [selectedEngine, setSelectedEngine] = useState<SentraEngine>("hybrid")
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
   const [brandData, setBrandData] = useState<BrandData>({
     name: "",
     industry: "",
     positioning: "",
     values: [],
-    platforms: []
+    platforms: [],
   })
-  
+
   const [newValue, setNewValue] = useState("")
   const [platformInputs, setPlatformInputs] = useState<Record<string, string>>({})
 
-  // Step 1: Brand Info
   const handleBrandInfoSubmit = () => {
-    if (!brandData.name || !brandData.industry) {
-      alert("Mohon isi nama brand dan industri")
+    if (!brandData.name.trim() || !brandData.industry) {
+      setErrorMsg("Mohon isi nama brand dan industri terlebih dahulu.")
       return
     }
+    setErrorMsg(null)
     setStep(2)
   }
 
-  // Add brand value
   const addValue = () => {
-    if (newValue.trim() && !brandData.values.includes(newValue.trim())) {
-      setBrandData(prev => ({
-        ...prev,
-        values: [...prev.values, newValue.trim()]
-      }))
+    const trimmed = newValue.trim()
+    if (trimmed && !brandData.values.includes(trimmed)) {
+      setBrandData((prev) => ({ ...prev, values: [...prev.values, trimmed] }))
       setNewValue("")
     }
   }
 
   const removeValue = (value: string) => {
-    setBrandData(prev => ({
-      ...prev,
-      values: prev.values.filter(v => v !== value)
-    }))
+    setBrandData((prev) => ({ ...prev, values: prev.values.filter((v) => v !== value) }))
   }
 
-  // Add platform
   const addPlatform = (platformId: string) => {
-    const url = platformInputs[platformId]
+    const url = (platformInputs[platformId] || "").trim()
     if (!url) return
-    
-    const platform = PLATFORM_OPTIONS.find(p => p.id === platformId)
-    if (!platform) return
-    
-    // Check if already added
-    if (brandData.platforms.some(p => p.platform === platformId)) {
-      alert("Platform sudah ditambahkan")
+
+    if (brandData.platforms.some((p) => p.platform === platformId && p.url === url)) {
+      setErrorMsg("Sumber ini sudah ditambahkan.")
       return
     }
-    
-    setBrandData(prev => ({
+    setErrorMsg(null)
+
+    setBrandData((prev) => ({
       ...prev,
-      platforms: [...prev.platforms, {
-        platform: platformId,
-        url: url,
-        icon: platform.icon
-      }]
+      platforms: [...prev.platforms, { platform: platformId, url }],
     }))
-    
-    setPlatformInputs(prev => ({ ...prev, [platformId]: "" }))
+    setPlatformInputs((prev) => ({ ...prev, [platformId]: "" }))
   }
 
-  const removePlatform = (platformId: string) => {
-    setBrandData(prev => ({
+  const removePlatform = (index: number) => {
+    setBrandData((prev) => ({
       ...prev,
-      platforms: prev.platforms.filter(p => p.platform !== platformId)
+      platforms: prev.platforms.filter((_, idx) => idx !== index),
     }))
   }
 
-  // Final submit - Start Analysis
   const handleStartAnalysis = async () => {
     if (brandData.platforms.length === 0) {
-      alert("Mohon tambahkan minimal 1 platform")
+      setErrorMsg("Tambahkan minimal 1 sumber platform nyata sebelum memulai analisis.")
       return
     }
-    
+    setErrorMsg(null)
+    setStep(3)
     setAnalyzing(true)
-    
-    // Simpan brand data ke localStorage
-    localStorage.setItem("sentra_brand", JSON.stringify(brandData))
-    
-    // Langsung redirect ke dashboard agar fetch data real dieksekusi oleh API backend
+
+    localStorage.setItem(
+      "sentra_brand",
+      JSON.stringify({
+        name: brandData.name.trim(),
+        industry: brandData.industry,
+        positioning: brandData.positioning.trim(),
+        values: brandData.values,
+        platforms: brandData.platforms.map((p) => ({ platform: p.platform, url: p.url })),
+      })
+    )
+    localStorage.setItem("sentra_engine", selectedEngine)
+
+    await new Promise((resolve) => setTimeout(resolve, 1100))
     router.push("/dashboard")
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200 px-6 py-4">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <div className="flex items-center">
-            <h1 className="text-xl font-bold text-[#B10100]">
-              SENTRA <span className="font-normal text-black">by Roxvest</span>
-            </h1>
+    <div className="ambient-top-glow flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A] antialiased selection:bg-[#FEF2F2] selection:text-[#B10100] dark:bg-[#0B0F17] dark:text-[#F8FAFC]">
+      {/* Top Header Bar (64px) */}
+      <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#E2E8F0] bg-white px-6 dark:border-[#1E293B] dark:bg-[#111827] sm:px-8">
+        {/* Left: Logo */}
+        <Link href="/" className="flex items-center gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#B10100] text-white shadow-sm">
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M12 2.5L4.5 5.75V11.5C4.5 16.35 7.7 20.85 12 22C16.3 20.85 19.5 16.35 19.5 11.5V5.75L12 2.5Z"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinejoin="round"
+              />
+              <path
+                d="M7.5 12.25H9.75L11 9.5L13 14.75L14.25 12.25H16.5"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
           </div>
-          <div className="flex items-center space-x-2 text-sm text-gray-500">
-            <span className={step >= 1 ? "text-[#B10100] font-medium" : ""}>Brand Info</span>
-            <ArrowRight className="h-4 w-4" />
-            <span className={step >= 2 ? "text-[#B10100] font-medium" : ""}>Platforms</span>
-            <ArrowRight className="h-4 w-4" />
-            <span className={step >= 3 ? "text-[#B10100] font-medium" : ""}>Analyze</span>
+          <div className="flex items-center gap-2">
+            <span className="text-base font-semibold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">SENTRA</span>
+            <span className="rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#38485D] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]">
+              by Roxvest
+            </span>
           </div>
+        </Link>
+
+        {/* Center: 3-Step Horizontal Stepper */}
+        <nav aria-label="Onboarding steps" className="hidden items-center gap-3 md:flex">
+          {/* Step 1 */}
+          <div className="flex items-center gap-2" aria-current={step === 1 ? "step" : undefined}>
+            {step > 1 ? (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] text-[#065F46] dark:bg-emerald-950/70 dark:text-emerald-300">
+                <Check className="h-3.5 w-3.5" />
+              </span>
+            ) : (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#B10100] bg-[#FEF2F2] text-[11px] font-semibold text-[#B10100] tabular-nums dark:border-red-400 dark:bg-red-950/60 dark:text-red-300">
+                1
+              </span>
+            )}
+            <span
+              className={`text-xs ${
+                step === 1
+                  ? "font-semibold text-[#B10100] dark:text-red-300"
+                  : "font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+              }`}
+            >
+              1. Brand Profile
+            </span>
+          </div>
+
+          <div className={`h-px w-10 ${step > 1 ? "bg-[#10B981]" : "bg-[#E2E8F0] dark:bg-[#334155]"}`} />
+
+          {/* Step 2 */}
+          <div className="flex items-center gap-2" aria-current={step === 2 ? "step" : undefined}>
+            {step > 2 ? (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#ECFDF5] text-[#065F46] dark:bg-emerald-950/70 dark:text-emerald-300">
+                <Check className="h-3.5 w-3.5" />
+              </span>
+            ) : step === 2 ? (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-[#B10100] bg-[#FEF2F2] text-[11px] font-semibold text-[#B10100] tabular-nums dark:border-red-400 dark:bg-red-950/60 dark:text-red-300">
+                2
+              </span>
+            ) : (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#E2E8F0] bg-[#F1F5F9] text-[11px] font-semibold text-[#38485D] tabular-nums dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]">
+                2
+              </span>
+            )}
+            <span
+              className={`text-xs ${
+                step === 2
+                  ? "font-semibold text-[#B10100] dark:text-red-300"
+                  : step > 2
+                  ? "font-medium text-[#0F172A] dark:text-[#F8FAFC]"
+                  : "font-medium text-[#64748B] dark:text-[#94A3B8]"
+              }`}
+            >
+              2. Connect Real Sources
+            </span>
+          </div>
+
+          <div className={`h-px w-10 ${step > 2 ? "bg-[#10B981]" : "bg-[#E2E8F0] dark:bg-[#334155]"}`} />
+
+          {/* Step 3 */}
+          <div className="flex items-center gap-2" aria-current={step === 3 ? "step" : undefined}>
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${
+                step === 3
+                  ? "border-2 border-[#B10100] bg-[#FEF2F2] text-[#B10100] dark:border-red-400 dark:bg-red-950/60 dark:text-red-300"
+                  : "border border-[#E2E8F0] bg-[#F1F5F9] text-[#38485D] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]"
+              }`}
+            >
+              3
+            </span>
+            <span
+              className={`text-xs ${
+                step === 3
+                  ? "font-semibold text-[#B10100] dark:text-red-300"
+                  : "font-medium text-[#64748B] dark:text-[#94A3B8]"
+              }`}
+            >
+              3. Live Analysis
+            </span>
+          </div>
+        </nav>
+
+        {/* Right: Theme Toggle + Back to Home */}
+        <div className="flex items-center gap-2">
+          <ThemeToggle className="h-9 w-9 border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-white" />
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F8FAFC]"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            <span className="hidden sm:inline">Back to Home</span>
+          </Link>
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto px-6 py-12">
-        {/* Step 1: Brand Information */}
-        {step === 1 && (
-          <Card className="shadow-lg">
-            <CardContent className="p-8">
-              <div className="text-center mb-8">
-                <div className="w-16 h-16 bg-[#B10100]/10 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <Building2 className="h-8 w-8 text-[#B10100]" />
-                </div>
-                <h2 className="text-2xl font-bold mb-2">Setup Brand Anda</h2>
-                <p className="text-gray-600">Masukkan informasi brand untuk memulai monitoring sentimen</p>
-              </div>
+      {/* Main Centered Wizard Container */}
+      <main className="flex flex-1 items-start justify-center px-5 py-8 sm:py-10">
+        <article className="flex w-full max-w-[760px] flex-col gap-5 rounded-[18px] border border-[#E2E8F0] bg-white p-6 shadow-md dark:border-[#1E293B] dark:bg-[#111827] sm:p-8">
+          {errorMsg && (
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-[#FEF2F2] px-4 py-2.5 text-xs font-medium text-[#991B1B] dark:border-red-900 dark:bg-red-950/60 dark:text-red-200"
+            >
+              {errorMsg}
+            </div>
+          )}
 
-              <div className="space-y-6">
-                <div>
-                  <Label htmlFor="brandName">Nama Brand *</Label>
-                  <Input
-                    id="brandName"
-                    placeholder="Contoh: Toko Serba Ada"
-                    value={brandData.name}
-                    onChange={(e) => setBrandData(prev => ({ ...prev, name: e.target.value }))}
-                    className="mt-1"
-                  />
+          {/* ==================== STEP 1: BRAND PROFILE ==================== */}
+          {step === 1 && (
+            <>
+              <header className="flex flex-col gap-1">
+                <h1 className="text-2xl font-bold tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC]">
+                  Set Up Your Brand Profile
+                </h1>
+                <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">
+                  Define your brand context so SENTRA AI tailors crisis detection and PR response drafts accurately.
+                </p>
+              </header>
+
+              <div className="flex flex-col gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="brandName"
+                      className="mb-1.5 block text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]"
+                    >
+                      Brand Name *
+                    </label>
+                    <input
+                      id="brandName"
+                      type="text"
+                      placeholder="e.g. Kopi Nusantara"
+                      value={brandData.name}
+                      onChange={(e) => setBrandData((prev) => ({ ...prev, name: e.target.value }))}
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#B10100] focus:outline-none focus:ring-2 focus:ring-[#B10100]/25 dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#F8FAFC]"
+                    />
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="industry"
+                      className="mb-1.5 block text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]"
+                    >
+                      Industry *
+                    </label>
+                    <select
+                      id="industry"
+                      value={brandData.industry}
+                      onChange={(e) => setBrandData((prev) => ({ ...prev, industry: e.target.value }))}
+                      className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#B10100] focus:outline-none focus:ring-2 focus:ring-[#B10100]/25 dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#F8FAFC]"
+                    >
+                      <option value="">Select industry...</option>
+                      {INDUSTRY_OPTIONS.map((ind) => (
+                        <option key={ind} value={ind}>
+                          {ind}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 </div>
 
                 <div>
-                  <Label htmlFor="industry">Industri *</Label>
-                  <select
-                    id="industry"
-                    value={brandData.industry}
-                    onChange={(e) => setBrandData(prev => ({ ...prev, industry: e.target.value }))}
-                    className="mt-1 w-full border border-gray-300 rounded-md px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#B10100]"
+                  <label
+                    htmlFor="positioning"
+                    className="mb-1.5 block text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]"
                   >
-                    <option value="">Pilih industri...</option>
-                    {INDUSTRY_OPTIONS.map(industry => (
-                      <option key={industry} value={industry}>{industry}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <Label htmlFor="positioning">Brand Positioning</Label>
-                  <Textarea
+                    Brand Positioning
+                  </label>
+                  <textarea
                     id="positioning"
-                    placeholder="Contoh: Toko online terpercaya dengan harga terjangkau untuk keluarga Indonesia"
-                    value={brandData.positioning}
-                    onChange={(e) => setBrandData(prev => ({ ...prev, positioning: e.target.value }))}
-                    className="mt-1"
                     rows={3}
+                    placeholder="e.g. Specialty coffee chain focused on fast urban service and authentic Indonesian beans"
+                    value={brandData.positioning}
+                    onChange={(e) => setBrandData((prev) => ({ ...prev, positioning: e.target.value }))}
+                    className="w-full resize-none rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#B10100] focus:outline-none focus:ring-2 focus:ring-[#B10100]/25 dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#F8FAFC]"
                   />
                 </div>
 
                 <div>
-                  <Label>Brand Values</Label>
-                  <div className="flex gap-2 mt-1">
-                    <Input
-                      placeholder="Contoh: Kualitas, Customer First"
+                  <label
+                    htmlFor="brandValues"
+                    className="mb-1.5 block text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]"
+                  >
+                    Brand Values
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="brandValues"
+                      type="text"
+                      placeholder="e.g. Fast Service, Authentic Quality"
                       value={newValue}
                       onChange={(e) => setNewValue(e.target.value)}
-                      onKeyPress={(e) => e.key === "Enter" && addValue()}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault()
+                          addValue()
+                        }
+                      }}
+                      className="flex-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:border-[#B10100] focus:outline-none focus:ring-2 focus:ring-[#B10100]/25 dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#F8FAFC]"
                     />
-                    <Button type="button" onClick={addValue} variant="outline">
-                      <Plus className="h-4 w-4" />
-                    </Button>
+                    <button
+                      type="button"
+                      onClick={addValue}
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#B10100] hover:text-[#B10100] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#F8FAFC]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add
+                    </button>
                   </div>
                   {brandData.values.length > 0 && (
-                    <div className="flex flex-wrap gap-2 mt-3">
-                      {brandData.values.map(value => (
-                        <span 
-                          key={value} 
-                          className="bg-[#B10100]/10 text-[#B10100] px-3 py-1 rounded-full text-sm flex items-center gap-1"
+                    <div className="mt-2.5 flex flex-wrap gap-2">
+                      {brandData.values.map((val) => (
+                        <span
+                          key={val}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF2F2] px-3 py-1 text-xs font-medium text-[#B10100] dark:bg-red-950/60 dark:text-red-300"
                         >
-                          {value}
-                          <button onClick={() => removeValue(value)}>
+                          {val}
+                          <button type="button" onClick={() => removeValue(val)} aria-label={`Remove ${val}`}>
                             <X className="h-3 w-3" />
                           </button>
                         </span>
@@ -251,177 +410,208 @@ export default function BrandSetupPage() {
                     </div>
                   )}
                 </div>
-
-                <Button 
-                  onClick={handleBrandInfoSubmit}
-                  className="w-full bg-[#B10100] hover:bg-[#810100] text-white"
-                >
-                  Lanjutkan <ArrowRight className="h-4 w-4 ml-2" />
-                </Button>
               </div>
-            </CardContent>
-          </Card>
-        )}
 
-        {/* Step 2: Platform Links */}
-        {step === 2 && (
-          <div className="space-y-6">
-            <Card className="shadow-sm border-slate-200 bg-white">
-              <CardContent className="p-8">
-                <div className="text-center mb-8">
-                  <div className="w-14 h-14 bg-red-50 rounded-2xl flex items-center justify-center mx-auto mb-3 text-[#B10100]">
-                    <Search className="h-7 w-7" />
-                  </div>
-                  <h2 className="text-2xl font-bold text-slate-900 mb-1">Hubungkan Platform Nyata</h2>
-                  <p className="text-slate-500 text-sm">
-                    Sentra hanya mengambil data ulasan & komentar asli (tanpa fallback fiktif).
-                  </p>
+              <footer className="flex items-center justify-end border-t border-[#E2E8F0] pt-5 dark:border-[#1E293B]">
+                <button
+                  type="button"
+                  onClick={handleBrandInfoSubmit}
+                  className="inline-flex items-center gap-2 rounded-lg bg-[#B10100] px-5 py-2.5 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#510100] dark:bg-[#C81E1E] dark:hover:bg-[#A81616]"
+                >
+                  <span>Continue to Sources</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </footer>
+            </>
+          )}
+
+          {/* ==================== STEP 2: CONNECT REAL SOURCES (STITCH SCREEN) ==================== */}
+          {step === 2 && (
+            <>
+              {/* Step 1 Summary Strip */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#E2E8F0] bg-[#F8FAFC] px-4 py-3 dark:border-[#1E293B] dark:bg-[#0B0F17]">
+                <div className="flex items-center gap-2">
+                  <span className="h-2 w-2 rounded-full bg-[#10B981]" />
+                  <span className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                    {brandData.name} • {brandData.industry}
+                  </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="text-xs font-medium text-[#B10100] transition-colors hover:text-[#510100] dark:text-red-400"
+                >
+                  Edit
+                </button>
+              </div>
 
-                {/* Added Platforms */}
-                {brandData.platforms.length > 0 && (
-                  <div className="mb-6">
-                    <Label className="mb-2 block text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                      Platform Siap Dianalisis ({brandData.platforms.length})
-                    </Label>
-                    <div className="space-y-2">
-                      {brandData.platforms.map(p => {
-                        const platform = PLATFORM_OPTIONS.find(opt => opt.id === p.platform)
-                        return (
-                          <div key={p.platform} className="flex items-center justify-between bg-emerald-50/70 border border-emerald-200 rounded-xl px-4 py-3">
-                            <div className="flex items-center gap-3">
-                              <span className="p-2 bg-white rounded-lg border border-emerald-100 shadow-2xs">
-                                {p.icon}
-                              </span>
-                              <div>
-                                <p className="font-semibold text-sm text-slate-800">{platform?.name}</p>
-                                <p className="text-xs text-slate-500 truncate max-w-[320px] font-mono">{p.url}</p>
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => removePlatform(p.platform)}
-                              className="text-slate-400 hover:text-red-600 p-1.5 transition-colors"
-                              title="Hapus platform"
-                            >
-                              <X className="h-5 w-5" />
-                            </button>
-                          </div>
-                        )
-                      })}
+              {/* Heading & Subtitle */}
+              <header className="flex flex-col gap-1">
+                <h1 className="text-2xl font-bold tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC]">
+                  Connect Your Real Customer Sources
+                </h1>
+                <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">
+                  Paste real public URLs or handles. SENTRA scrapes 100% live feedback — no dummy data.
+                </p>
+              </header>
+
+              {/* 4 Platform Input Cards (2x2 Grid) */}
+              <section aria-label="Platform source inputs" className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {PLATFORM_CARDS.map((card) => (
+                  <div
+                    key={card.id}
+                    className="flex flex-col gap-2 rounded-[14px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 dark:border-[#1E293B] dark:bg-[#0B0F17]"
+                  >
+                    <div className="flex items-center gap-2">
+                      <PlatformIcon platform={card.id} className="h-4 w-4" />
+                      <span className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{card.name}</span>
+                    </div>
+                    <span className="text-xs text-[#64748B] dark:text-[#94A3B8]">{card.hint}</span>
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <input
+                        type="text"
+                        placeholder={card.placeholder}
+                        aria-label={card.name}
+                        value={platformInputs[card.id] || ""}
+                        onChange={(e) => setPlatformInputs((prev) => ({ ...prev, [card.id]: e.target.value }))}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault()
+                            addPlatform(card.id)
+                          }
+                        }}
+                        className="min-w-0 flex-1 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-[13px] text-[#0F172A] placeholder:text-[#64748B] focus:border-[#B10100] focus:outline-none focus:ring-2 focus:ring-[#B10100]/25 dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => addPlatform(card.id)}
+                        disabled={!platformInputs[card.id]?.trim()}
+                        className="shrink-0 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#B10100] hover:text-[#B10100] disabled:opacity-50 dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC] dark:hover:border-red-400 dark:hover:text-red-300"
+                      >
+                        + Add
+                      </button>
                     </div>
                   </div>
-                )}
+                ))}
+              </section>
 
-                {/* Platform Options */}
-                <div className="space-y-3">
-                  <Label className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-                    Pilih & Tambah Platform:
-                  </Label>
-                  {PLATFORM_OPTIONS.map(platform => {
-                    const isAdded = brandData.platforms.some(p => p.platform === platform.id)
-                    if (isAdded) return null
-                    
-                    return (
-                      <div key={platform.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 hover:bg-slate-50 transition-all space-y-2">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <span className="p-1.5 bg-white rounded-md border border-slate-200 shadow-2xs">
-                              {platform.icon}
-                            </span>
-                            <span className="font-semibold text-sm text-slate-900">{platform.name}</span>
-                          </div>
-                          <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            100% Data Nyata
-                          </span>
-                        </div>
-                        
-                        <div className="flex gap-2">
-                          <Input
-                            placeholder={platform.placeholder}
-                            value={platformInputs[platform.id] || ""}
-                            onChange={(e) => setPlatformInputs(prev => ({ ...prev, [platform.id]: e.target.value }))}
-                            className="bg-white border-slate-300 focus:border-[#B10100] text-sm h-10"
-                          />
-                          <Button 
-                            onClick={() => addPlatform(platform.id)}
-                            size="sm"
-                            disabled={!platformInputs[platform.id]}
-                            className="bg-[#B10100] hover:bg-[#8e0100] text-white h-10 px-4 font-medium"
-                          >
-                            <Plus className="h-4 w-4 mr-1" /> Tambah
-                          </Button>
-                        </div>
-                        <p className="text-[11px] text-slate-500">
-                          {platform.id === "youtube" && "Gunakan link video ulasan spesifik (https://youtube.com/watch?v=...) atau link channel (@NamaBrand)."}
-                          {platform.id === "google" && "Salin link sharing ulasan toko dari Google Maps (contoh: https://maps.app.goo.gl/... atau URL lokasi toko)."}
-                          {platform.id === "instagram" && "Sangat disarankan memasukkan link postingan ulasan spesifik (https://instagram.com/p/POST_ID/) agar ulasan dapat ditarik langsung."}
-                          {platform.id === "twitter" && "Masukkan username Twitter / X (@username) atau link profil akun."}
-                        </p>
+              {/* Ready to Analyze Pill List */}
+              <section aria-label="Added sources" className="flex flex-col gap-2">
+                <span className="text-[13px] font-semibold text-[#0F172A] tabular-nums dark:text-[#F8FAFC]">
+                  Ready to Analyze ({brandData.platforms.length} source{brandData.platforms.length === 1 ? "" : "s"})
+                </span>
+                {brandData.platforms.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {brandData.platforms.map((p, idx) => (
+                      <div
+                        key={`${p.platform}-${idx}`}
+                        className="inline-flex max-w-full items-center gap-2 rounded-full border border-[#10B981] bg-[#ECFDF5] px-3 py-1 text-[#065F46] dark:border-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      >
+                        <Check className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span className="max-w-[240px] truncate text-xs font-medium">{p.url}</span>
+                        <button
+                          type="button"
+                          onClick={() => removePlatform(idx)}
+                          aria-label={`Remove ${p.url}`}
+                          className="transition-colors hover:text-[#B10100] dark:hover:text-red-300"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                    Belum ada sumber ditambahkan. Tempel link di salah satu kartu di atas lalu klik &ldquo;+ Add&rdquo;.
+                  </p>
+                )}
+              </section>
+
+              {/* Engine Selector Strip */}
+              <section
+                aria-label="AI Engine Selection"
+                className="flex flex-col gap-2.5 border-t border-[#E2E8F0] pt-4 dark:border-[#1E293B]"
+              >
+                <span className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Sentiment Engine</span>
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-3" role="radiogroup" aria-label="Sentiment engine">
+                  {ENGINE_CARDS.map((eng) => {
+                    const active = selectedEngine === eng.id
+                    return (
+                      <label
+                        key={eng.id}
+                        className={`flex cursor-pointer flex-col gap-1 rounded-[14px] p-3 transition-colors ${
+                          active
+                            ? "border-2 border-[#B10100] bg-[#FEF2F2] dark:border-red-400 dark:bg-red-950/40"
+                            : "border border-[#E2E8F0] bg-[#F8FAFC] hover:border-[#64748B] dark:border-[#334155] dark:bg-[#0B0F17]"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                            {eng.title}
+                          </span>
+                          <input
+                            type="radio"
+                            name="engine"
+                            value={eng.id}
+                            checked={active}
+                            onChange={() => setSelectedEngine(eng.id)}
+                            className="accent-[#B10100]"
+                          />
+                        </div>
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            active
+                              ? "text-[#B10100] dark:text-red-300"
+                              : "text-[#64748B] dark:text-[#94A3B8]"
+                          }`}
+                        >
+                          {eng.badge}
+                        </span>
+                      </label>
                     )
                   })}
                 </div>
+              </section>
 
-                <div className="flex gap-3 mt-8">
-                  <Button 
-                    onClick={() => setStep(1)}
-                    variant="outline"
-                    className="h-11 px-6 border-slate-300 text-slate-700 font-medium"
-                  >
-                    Kembali
-                  </Button>
-                  <Button 
-                    onClick={handleStartAnalysis}
-                    className="flex-1 h-11 bg-[#B10100] hover:bg-[#8e0100] text-white font-medium shadow-sm transition-all"
-                    disabled={brandData.platforms.length === 0 || analyzing}
-                  >
-                    {analyzing ? (
-                      <>
-                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                        Menarik Data Nyata...
-                      </>
-                    ) : (
-                      <>
-                        Mulai Analisis Sentimen Nyata <ArrowRight className="h-4 w-4 ml-2" />
-                      </>
-                    )}
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
+              {/* Card Footer */}
+              <footer className="flex items-center justify-between gap-3 border-t border-[#E2E8F0] pt-5 dark:border-[#1E293B]">
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-[13px] font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-white"
+                >
+                  Back
+                </button>
 
-        {/* Analyzing State */}
-        {analyzing && (
-          <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-            <Card className="w-[400px]">
-              <CardContent className="p-8 text-center">
-                <Loader2 className="h-12 w-12 text-[#B10100] animate-spin mx-auto mb-4" />
-                <h3 className="text-xl font-bold mb-2">Menganalisis Sentimen</h3>
-                <p className="text-gray-600 mb-4">
-                  AI sedang mengumpulkan dan menganalisis komentar dari platform yang terhubung...
-                </p>
-                <div className="space-y-2 text-sm text-left">
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
-                    <span>Mengumpulkan data dari {brandData.platforms.length} platform</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></div>
-                    <span>Preprocessing teks...</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="w-2 h-2 bg-blue-500 rounded-full animate-pulse"></div>
-                    <span>Analisis sentimen dengan AI...</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-        )}
+                <button
+                  type="button"
+                  disabled={brandData.platforms.length === 0 || analyzing}
+                  onClick={handleStartAnalysis}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#B10100] px-5 py-2.5 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#510100] disabled:opacity-50 dark:bg-[#C81E1E] dark:hover:bg-[#A81616]"
+                >
+                  <span>Start Real-Time Analysis</span>
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </footer>
+            </>
+          )}
+
+          {/* ==================== STEP 3: LIVE ANALYSIS ==================== */}
+          {step === 3 && (
+            <div className="flex flex-col items-center py-8 text-center">
+              <Loader2 className="mb-4 h-10 w-10 animate-spin text-[#B10100]" />
+              <h1 className="text-xl font-bold text-[#0F172A] dark:text-[#F8FAFC]">Starting Live Analysis</h1>
+              <p className="mt-1.5 max-w-md text-sm text-[#64748B] dark:text-[#94A3B8]">
+                Connecting to {brandData.platforms.length} real source{brandData.platforms.length === 1 ? "" : "s"} using{" "}
+                <span className="font-mono font-semibold text-[#B10100] dark:text-red-400">
+                  {selectedEngine.toUpperCase()}
+                </span>
+                ...
+              </p>
+            </div>
+          )}
+        </article>
       </main>
     </div>
   )
 }
-
