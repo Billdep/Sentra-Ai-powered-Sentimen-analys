@@ -88,6 +88,36 @@ pnpm dev
 ```
 > Buka browser dan akses `http://localhost:3000`
 
+### 3. Mengaktifkan & Menjalankan Engine IndoBERT (Opsional)
+Secara bawaan (*default*), backend memakai engine `hybrid` / `svm`. Untuk mengaktifkan engine **IndoBERT** (`indobenchmark/indobert-base-p1`):
+
+1. **Install dependensi PyTorch & Transformers** di dalam virtual environment `ai/venv` (lihat bagian opsional di `ai/requirements.txt`):
+   ```bash
+   cd ai
+   # Aktifkan venv terlebih dahulu (Windows PowerShell: .\venv\Scripts\activate | Git Bash: source venv/Scripts/activate)
+   pip install torch transformers accelerate
+   ```
+2. **Siapkan file bobot model (`model.safetensors`):**
+   Karena `*.safetensors` dan `ai/data/` dikecualikan di `.gitignore`, bobot model tidak ikut di repository. Pilih salah satu cara berikut:
+   - **Cara A — Gunakan file model yang sudah jadi (Disarankan):**
+     Letakkan file `model.safetensors` di:
+     `ai/models/indobert/model.safetensors`
+     *(Pastikan `ai/models/indobert/config.json` dan folder `ai/models/indobert_tokenizer/` juga tersedia.)*
+   - **Cara B — Fine-tuning ulang dari dataset:**
+     Letakkan dataset training CSV di `ai/data/` sesuai `ai/config.py`, lalu jalankan:
+     ```bash
+     cd ai
+     python train_indobert.py
+     ```
+     *(Disarankan menggunakan GPU CUDA; proses training di CPU memakan waktu jauh lebih lama.)*
+3. **Verifikasi & Menjalankan:**
+   - Tes inference langsung di terminal:
+     ```bash
+     cd ai
+     python inference_indobert.py
+     ```
+   - Atau jalankan `python api.py`, cek `http://127.0.0.1:8080/health` (pastikan `"indobert"` ada di `available_engines`), lalu kirim `"engine": "indobert"` pada endpoint `/analyze`, `/analyze/jobs`, `/predict_sentiment`, atau `/predict_batch`. Jika bobot model belum ada, backend akan otomatis *fallback* ke `hybrid` / `svm`.
+
 ---
 
 ## 🔐 Konfigurasi API Keys (Opsional - Untuk Real Data)

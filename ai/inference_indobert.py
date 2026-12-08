@@ -29,9 +29,46 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 INDOBERT_MODEL_DIR = os.path.join(BASE_DIR, "models", "indobert")
 INDOBERT_TOKENIZER_DIR = os.path.join(BASE_DIR, "models", "indobert_tokenizer")
 
+# Mapping label untuk model fine-tuned lokal SENTRA
 LABEL2ID = {"Negative": 0, "Neutral": 1, "Positive": 2}
 ID2LABEL = {0: "Negative", 1: "Neutral", 2: "Positive"}
+
+# Fallback model publik Hugging Face (jika bobot lokal model.safetensors belum tersedia)
+HF_FALLBACK_MODEL = os.getenv(
+    "INDOBERT_HF_MODEL",
+    "mdhugol/indonesia-bert-sentiment-classification",
+)
+# mdhugol/indonesia-bert-sentiment-classification: LABEL_0=Positive, LABEL_1=Neutral, LABEL_2=Negative
+HF_FALLBACK_ID2LABEL = {0: "Positive", 1: "Neutral", 2: "Negative"}
 MAX_LENGTH = 128
+
+
+def _has_local_weights() -> bool:
+    """Cek apakah bobot model fine-tuned lokal (.safetensors / .bin) sudah ada."""
+    if not os.path.exists(os.path.join(INDOBERT_MODEL_DIR, "config.json")):
+        return False
+    return any(
+        os.path.exists(os.path.join(INDOBERT_MODEL_DIR, fname))
+        for fname in ("model.safetensors", "pytorch_model.bin")
+    )
+
+
+def _resolve_id2label(model_config, fallback_map: Dict[int, str]) -> Dict[int, str]:
+    """Petakan label config model ke format standar Negative/Neutral/Positive."""
+    raw_map = getattr(model_config, "id2label", None) or {}
+    resolved: Dict[int, str] = {}
+    for k, v in raw_map.items():
+        idx = int(k)
+        val = str(v).lower()
+        if "neg" in val:
+            resolved[idx] = "Negative"
+        elif "neu" in val or "net" in val:
+            resolved[idx] = "Neutral"
+        elif "pos" in val:
+            resolved[idx] = "Positive"
+    if len(resolved) == len(fallback_map):
+        return resolved
+    return dict(fallback_map)
 
 
 class IndoBERTPredictor:
@@ -50,16 +87,20 @@ class IndoBERTPredictor:
         self.model = None
         self.tokenizer = None
         self.device = None
+        self.id2label: Dict[int, str] = dict(ID2LABEL)
+        self.model_source: str = "indobert"
         self._initialized = True
 
     def is_available(self) -> bool:
-        """Cek apakah model IndoBERT sudah tersedia."""
-        if AutoTokenizer is None:
+        """Cek apakah IndoBERT siap dijalankan (bobot lokal atau fallback Hugging Face)."""
+        if AutoTokenizer is None or AutoModelForSequenceClassification is None:
             return False
-        return os.path.exists(os.path.join(INDOBERT_MODEL_DIR, "config.json"))
+        if _has_local_weights():
+            return True
+        return bool(HF_FALLBACK_MODEL)
 
     def load_model(self):
-        """Load model dan tokenizer dari disk."""
+        """Load model dan tokenizer dari disk lokal atau fallback Hugging Face."""
         if self.model is not None:
             return
 
@@ -69,13 +110,23 @@ class IndoBERTPredictor:
                 "Jalankan: python train_indobert.py"
             )
 
-        print("Loading IndoBERT model...")
         self.device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
-        self.tokenizer = AutoTokenizer.from_pretrained(INDOBERT_TOKENIZER_DIR)
-        self.model = AutoModelForSequenceClassification.from_pretrained(INDOBERT_MODEL_DIR)
+        if _has_local_weights():
+            print("Loading local fine-tuned IndoBERT model...")
+            self.tokenizer = AutoTokenizer.from_pretrained(INDOBERT_TOKENIZER_DIR)
+            self.model = AutoModelForSequenceClassification.from_pretrained(INDOBERT_MODEL_DIR)
+            self.id2label = _resolve_id2label(self.model.config, ID2LABEL)
+            self.model_source = "indobert"
+        else:
+            print(f"Local IndoBERT weights not found; loading Hugging Face fallback: {HF_FALLBACK_MODEL}...")
+            self.tokenizer = AutoTokenizer.from_pretrained(HF_FALLBACK_MODEL)
+            self.model = AutoModelForSequenceClassification.from_pretrained(HF_FALLBACK_MODEL)
+            self.id2label = _resolve_id2label(self.model.config, HF_FALLBACK_ID2LABEL)
+            self.model_source = f"indobert ({HF_FALLBACK_MODEL})"
+
         self.model.to(self.device)
         self.model.eval()
-        print(f"IndoBERT loaded on {self.device}")
+        print(f"IndoBERT loaded on {self.device} [{self.model_source}]")
 
     def predict(self, text: str) -> Dict:
         """Prediksi sentimen satu teks."""
@@ -108,17 +159,20 @@ class IndoBERTPredictor:
             probs = torch.softmax(logits, dim=-1).cpu().numpy()
 
         pred_id = int(np.argmax(probs))
-        label = ID2LABEL[pred_id]
+        label = self.id2label.get(pred_id, ID2LABEL.get(pred_id, "Neutral"))
         confidence = float(probs[pred_id])
 
-        all_scores = {ID2LABEL[i]: float(p) for i, p in enumerate(probs)}
+        all_scores = {
+            self.id2label.get(i, str(i)): float(p)
+            for i, p in enumerate(probs)
+        }
 
         return {
             "predicted_label": label,
             "confidence_score": confidence,
             "all_scores": all_scores,
             "original_text": text,
-            "model": "indobert",
+            "model": self.model_source,
         }
 
     def predict_batch(self, texts: List[str]) -> List[Dict]:
