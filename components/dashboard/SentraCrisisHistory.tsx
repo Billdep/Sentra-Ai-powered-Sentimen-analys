@@ -1,12 +1,12 @@
 /**
- * Crisis History Component
- * Displays persisted crisis data in a filterable table with inline status updates & CSV/PDF exports
+ * Crisis History Component (Stitch Row 4)
+ * Filterable table with severity pill toggles, inline status updates, and CSV/PDF export
  */
 "use client"
 
 import { useState } from "react"
-import { Card, CardContent } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
+import { Download, ExternalLink, FileSpreadsheet } from "lucide-react"
+import { PlatformIcon, formatPlatformLabel } from "@/components/dashboard/PlatformIcon"
 import type { SentraCrisisHistoryItem } from "@/types/sentra"
 
 interface Props {
@@ -19,39 +19,14 @@ interface Props {
   ) => Promise<void>
 }
 
-const getPlatformIcon = (platform: string): string => {
-  const icons: Record<string, string> = {
-    twitter: "𝕏",
-    instagram: "📷",
-    tiktok: "🎵",
-    google: "⭐",
-    shopee: "🛒",
-    tokopedia: "🛍️",
-    youtube: "▶️",
-    website: "🌐",
-  }
-  return icons[platform.toLowerCase()] || "📱"
-}
-
-const getSeverityStyles = (severity: string) => {
+const getSeverityBadge = (severity: string) => {
   switch (severity) {
     case "High":
-      return "bg-red-100 text-red-700"
+      return "bg-[#FEF2F2] text-[#991B1B] dark:bg-red-950/60 dark:text-red-300"
     case "Medium":
-      return "bg-yellow-100 text-yellow-700"
+      return "bg-[#FFFBEB] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300"
     default:
-      return "bg-green-100 text-green-700"
-  }
-}
-
-const getStatusStyles = (status: string) => {
-  switch (status) {
-    case "Resolved":
-      return "bg-green-100 text-green-700 border-green-200"
-    case "In Progress":
-      return "bg-blue-100 text-blue-700 border-blue-200"
-    default:
-      return "bg-gray-100 text-gray-700 border-gray-200"
+      return "bg-[#F1F5F9] text-[#38485D] dark:bg-slate-800 dark:text-slate-300"
   }
 }
 
@@ -128,150 +103,188 @@ export function SentraCrisisHistory({ items, onTimeRangeChange, onUpdateCrisis }
   }
 
   return (
-    <Card className="bg-white shadow-sm border border-gray-200">
-      <CardContent className="p-6">
-        <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold text-gray-900">Crisis History</h2>
-            <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full font-medium">
-              {filteredItems.length} isu
-            </span>
-          </div>
-          <div className="flex space-x-2">
-            <select
-              value={severityFilter}
-              onChange={(e) => {
-                setSeverityFilter(e.target.value)
-                onTimeRangeChange?.(e.target.value)
-              }}
-              className="bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 text-sm text-gray-700 cursor-pointer"
-            >
-              <option value="all">All Severities</option>
-              <option value="high">High Severity</option>
-              <option value="medium">Medium Severity</option>
-              <option value="low">Low Severity</option>
-            </select>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-gray-700 border-gray-300"
-              onClick={handleExportPDF}
-            >
-              PDF
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-gray-700 border-gray-300"
-              onClick={handleExportCSV}
-            >
-              CSV
-            </Button>
+    <section
+      aria-label="Crisis history table"
+      className="flex flex-col overflow-hidden rounded-[14px] border border-[#E2E8F0] bg-white shadow-sm dark:border-[#1E293B] dark:bg-[#111827]"
+    >
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] px-6 py-4 dark:border-[#1E293B]">
+        <div className="flex flex-wrap items-center gap-4">
+          <h2 className="text-base font-semibold tracking-[-0.01em] text-[#0F172A] dark:text-[#F8FAFC]">
+            Crisis History
+          </h2>
+
+          <div className="inline-flex items-center gap-1" role="group" aria-label="Filter crisis history by severity">
+            {(["all", "high", "medium", "low"] as const).map((level) => {
+              const active = severityFilter === level
+              return (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => {
+                    setSeverityFilter(level)
+                    onTimeRangeChange?.(level)
+                  }}
+                  className={`rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors ${
+                    active
+                      ? "bg-[#FEF2F2] text-[#B10100] dark:bg-red-950/70 dark:text-red-300"
+                      : "text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-white"
+                  }`}
+                >
+                  {level}
+                </button>
+              )
+            })}
           </div>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-sm text-gray-500 border-b border-gray-200">
-                <th className="pb-3 font-medium">Issue</th>
-                <th className="pb-3 font-medium">Platform</th>
-                <th className="pb-3 font-medium">Mentions</th>
-                <th className="pb-3 font-medium">Severity</th>
-                <th className="pb-3 font-medium">Status</th>
-                <th className="pb-3 font-medium">Date</th>
-                <th className="pb-3 font-medium">Resolution</th>
-                <th className="pb-3 font-medium">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredItems.length > 0 ? (
-                filteredItems.map((item) => {
-                  const isNumericDbId = /^\d+$/.test(item.id)
-                  return (
-                    <tr key={item.id} className="border-b border-gray-100 hover:bg-gray-50 group">
-                      <td className="py-3 text-sm text-gray-900 font-medium">{item.issue}</td>
-                      <td className="py-3 text-sm text-gray-600">
-                        <span className="flex items-center gap-1">
-                          {getPlatformIcon(item.platform)} {item.platform}
-                        </span>
-                      </td>
-                      <td className="py-3 text-sm text-gray-600">
-                        <span className="bg-gray-100 px-2 py-0.5 rounded text-xs font-medium">
-                          {item.mentions} mentions
-                        </span>
-                      </td>
-                      <td className="py-3">
-                        <span
-                          className={`text-xs px-2 py-1 rounded font-medium ${getSeverityStyles(
-                            item.severity
-                          )}`}
-                        >
-                          {item.severity}
-                        </span>
-                      </td>
-                      <td className="py-3">
-                        {onUpdateCrisis && isNumericDbId ? (
-                          <select
-                            disabled={updatingId === item.id}
-                            value={item.status}
-                            onChange={(e) =>
-                              handleStatusChange(
-                                item,
-                                e.target.value as "Monitoring" | "In Progress" | "Resolved"
-                              )
-                            }
-                            className={`text-xs px-2 py-1 rounded border font-medium cursor-pointer ${getStatusStyles(
-                              item.status
-                            )}`}
-                          >
-                            <option value="Monitoring">Monitoring</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="Resolved">Resolved</option>
-                          </select>
-                        ) : (
-                          <span
-                            className={`text-xs px-2 py-1 rounded font-medium ${getStatusStyles(
-                              item.status
-                            )}`}
-                          >
-                            {item.status}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 text-sm text-gray-500">{item.date}</td>
-                      <td className="py-3 text-sm text-gray-500 max-w-[200px] truncate" title={item.resolution}>
-                        {item.resolution}
-                      </td>
-                      <td className="py-3">
-                        {item.source_url && item.source_url !== "#" ? (
-                          <a
-                            href={item.source_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs text-[#B10100] hover:underline font-medium opacity-70 group-hover:opacity-100 transition-opacity"
-                          >
-                            View Source →
-                          </a>
-                        ) : (
-                          <span className="text-xs text-gray-400 italic">No direct link</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })
-              ) : (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-gray-500">
-                    No crisis history matching filter
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCSV}
+            aria-label="Export CSV"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-white"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>CSV</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportPDF}
+            aria-label="Export PDF"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-white"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>PDF</span>
+          </button>
         </div>
-      </CardContent>
-    </Card>
+      </header>
+
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-left">
+          <thead className="border-b border-[#E2E8F0] bg-[#F8FAFC] dark:border-[#1E293B] dark:bg-[#0B0F17]">
+            <tr className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
+              <th scope="col" className="min-w-[165px] px-4 py-3 font-medium">
+                Issue Category
+              </th>
+              <th scope="col" className="min-w-[120px] px-4 py-3 font-medium">
+                Platform
+              </th>
+              <th scope="col" className="px-4 py-3 font-medium">
+                Mentions
+              </th>
+              <th scope="col" className="px-4 py-3 font-medium">
+                Severity
+              </th>
+              <th scope="col" className="px-4 py-3 font-medium">
+                Status
+              </th>
+              <th scope="col" className="min-w-[105px] px-4 py-3 font-medium">
+                Date
+              </th>
+              <th scope="col" className="px-4 py-3 font-medium">
+                Resolution Note
+              </th>
+              <th scope="col" className="px-4 py-3 text-right font-medium">
+                Source
+              </th>
+            </tr>
+          </thead>
+
+          <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#1E293B]">
+            {filteredItems.length > 0 ? (
+              filteredItems.map((item) => {
+                const isNumericDbId = /^\d+$/.test(item.id)
+                const hasLink = Boolean(item.source_url && item.source_url !== "#")
+                return (
+                  <tr
+                    key={item.id}
+                    className="transition-colors hover:bg-[#F8FAFC] dark:hover:bg-[#0B0F17]"
+                  >
+                    <td className="px-4 py-3 text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
+                      {item.issue}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="inline-flex items-center gap-1.5 text-[13px] text-[#0F172A] dark:text-[#E2E8F0]">
+                        <PlatformIcon platform={item.platform} />
+                        {formatPlatformLabel(item.platform)}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#0F172A] tabular-nums dark:bg-[#1E293B] dark:text-[#F8FAFC]">
+                        {item.mentions}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getSeverityBadge(
+                          item.severity
+                        )}`}
+                      >
+                        {item.severity}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3">
+                      {onUpdateCrisis && isNumericDbId ? (
+                        <select
+                          aria-label={`Status for ${item.issue}`}
+                          disabled={updatingId === item.id}
+                          value={item.status}
+                          onChange={(e) =>
+                            handleStatusChange(
+                              item,
+                              e.target.value as "Monitoring" | "In Progress" | "Resolved"
+                            )
+                          }
+                          className="cursor-pointer rounded-full border border-[#E2E8F0] bg-white px-2.5 py-1 text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#B10100] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                        >
+                          <option value="Monitoring">Monitoring</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Resolved">Resolved</option>
+                        </select>
+                      ) : (
+                        <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-xs font-medium text-[#0F172A] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]">
+                          {item.status}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-[13px] text-[#64748B] tabular-nums dark:text-[#94A3B8]">
+                      {item.date}
+                    </td>
+                    <td
+                      className="max-w-[220px] truncate px-4 py-3 text-[13px] text-[#64748B] dark:text-[#94A3B8]"
+                      title={item.resolution}
+                    >
+                      {item.resolution}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {hasLink ? (
+                        <a
+                          href={item.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          aria-label={`Open source for ${item.issue}`}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#B10100] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-red-300"
+                        >
+                          <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                        </a>
+                      ) : (
+                        <span className="text-xs text-[#94A3B8]">—</span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })
+            ) : (
+              <tr>
+                <td colSpan={8} className="py-10 text-center text-sm text-[#64748B] dark:text-[#94A3B8]">
+                  No crisis history matching filter
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
   )
 }
 

@@ -10,8 +10,9 @@
 
 @layer base {
   :root {
-    --font-sans: var(--font-geist-sans);
-    --font-mono: var(--font-geist-mono);
+    color-scheme: light;
+    --font-sans: var(--font-inter), "Inter", sans-serif;
+    --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
     --background: 0 0% 100%;
     --foreground: 0 0% 3.9%;
     --card: 0 0% 100%;
@@ -48,6 +49,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 0 0% 3.9%;
     --foreground: 0 0% 98%;
     --card: 0 0% 3.9%;
@@ -89,5 +91,172 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+}
+
+.ambient-top-glow {
+  background: radial-gradient(72% 420px at 50% 0%, rgba(177, 1, 0, 0.065) 0%, rgba(177, 1, 0, 0) 100%);
+}
+
+/* ==========================================================================
+   SENTRA Home Pop-Up Animations, Scroll Reveals & Top-Layer Dialogs
+   ========================================================================== */
+
+.sentra-hero-pop,
+.sentra-reveal {
+  opacity: 1;
+  transform: none;
+}
+
+.sentra-card-pop {
+  transition:
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 300ms ease,
+    border-color 200ms ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
+  @keyframes sentra-pop-up {
+    from {
+      opacity: 0;
+      transform: translateY(22px) scale(0.96);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .sentra-hero-pop {
+    animation: sentra-pop-up 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation-delay: var(--pop-delay, 0ms);
+  }
+
+  .sentra-reveal[data-reveal="hidden"] {
+    opacity: 0;
+    transform: translateY(28px) scale(0.96);
+  }
+
+  .sentra-reveal[data-reveal="visible"] {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    transition:
+      opacity 620ms cubic-bezier(0.22, 1, 0.36, 1),
+      transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition-delay: var(--reveal-delay, 0ms);
+  }
+
+  .sentra-card-pop:hover {
+    transform: translateY(-4px) scale(1.01);
+  }
+}
+
+/* Native top-layer <dialog> pop-up entry/exit animation */
+dialog.sentra-dialog {
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 280ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+:is(dialog.sentra-dialog[open]):where(:not([data-closing])) {
+  opacity: 1;
+}
+
+@starting-style {
+  :is(dialog.sentra-dialog[open]):where(:not([data-closing])) {
+    opacity: 0;
+  }
+}
+
+dialog.sentra-dialog::backdrop {
+  background-color: rgb(15 23 42 / 0);
+  backdrop-filter: blur(0px);
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 280ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+:is(dialog.sentra-dialog[open]):where(:not([data-closing]))::backdrop {
+  background-color: rgb(15 23 42 / 0.65);
+  backdrop-filter: blur(4px);
+}
+
+@starting-style {
+  :is(dialog.sentra-dialog[open]):where(:not([data-closing]))::backdrop {
+    background-color: rgb(15 23 42 / 0);
+    backdrop-filter: blur(0px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  dialog.sentra-dialog {
+    transform: translateY(16px) scale(0.95);
+  }
+
+  :is(dialog.sentra-dialog[open]):where(:not([data-closing])) {
+    transform: translateY(0) scale(1);
+  }
+
+  @starting-style {
+    :is(dialog.sentra-dialog[open]):where(:not([data-closing])) {
+      transform: translateY(16px) scale(0.95);
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.sentra-dialog,
+  dialog.sentra-dialog::backdrop {
+    transition-duration: 120ms;
+  }
+}
+
+/* Mobile menu pop-down animation */
+.sentra-mobile-menu {
+  display: block;
+  opacity: 1;
+  transition-property: opacity, transform, display;
+  transition-duration: 220ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+}
+
+@starting-style {
+  .sentra-mobile-menu {
+    opacity: 0;
+  }
+}
+
+.sentra-mobile-menu:where([hidden], [data-closing]) {
+  opacity: 0;
+}
+
+.sentra-mobile-menu[hidden] {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .sentra-mobile-menu {
+      transform: translateY(-10px) scale(0.98);
+    }
+  }
+
+  .sentra-mobile-menu:where([hidden], [data-closing]) {
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sentra-mobile-menu {
+    transition-duration: 100ms;
   }
 }
