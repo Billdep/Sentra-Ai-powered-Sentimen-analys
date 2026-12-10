@@ -1,8 +1,8 @@
 dataset,status,rows_raw,rows_kept,text_col,label_col
-dataset_sentra,OK,19231,19231,text,label
-customer_inquiry_neutral,OK,196,196,raw_text,label_sentiment
-sentra_balanced_3class,OK,1507,1507,raw_text,label_sentiment
-main,OK,3426,2199,raw_text,label_sentiment
+dataset_sentra_curated_clean,OK,13760,13760,text,label
+customer_inquiry_neutral,OK,190,190,raw_text,label_sentiment
+sentra_balanced_3class,MISSING FILE,0,0,raw_text,label_sentiment
+main,MISSING FILE,0,0,raw_text,label_sentiment
 netizen,"SKIPPED (synthetic data, INCLUDE_SYNTHETIC=False)",0,0,review_text,sentiment
 instagram_cyberbully,OK,400,400,Instagram Comment Text,Sentiment
 twitter_tv,OK,400,400,Text Tweet,Sentiment

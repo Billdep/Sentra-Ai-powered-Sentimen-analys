@@ -124,7 +124,8 @@ class SentimentPredictor:
     
     def predict_batch(self, texts: List[str]) -> List[Dict]:
         """
-        Prediksi sentimen untuk multiple teks.
+        Prediksi sentimen batch ter-vektorisasi untuk ratusan komentar sekaligus (<50ms).
+        Menjaga 100% perilaku identik dengan predict() (termasuk rule-based inquiry filter).
         
         Args:
             texts: List of raw texts
@@ -132,7 +133,64 @@ class SentimentPredictor:
         Returns:
             List of prediction dicts
         """
-        return [self.predict(text) for text in texts]
+        if not texts:
+            return []
+
+        results: List[Optional[Dict]] = [None] * len(texts)
+        model_indices: List[int] = []
+        model_processed: List[str] = []
+
+        for idx, text in enumerate(texts):
+            if is_neutral_inquiry(text):
+                processed = preprocess_text(text, emoji_mode="sentiment", use_stemming=False)
+                results[idx] = {
+                    "predicted_label": "Neutral",
+                    "confidence_score": 1.0,
+                    "all_scores": {"Neutral": 1.0},
+                    "processed_text": processed,
+                    "original_text": text,
+                    "is_inquiry_filtered": True,
+                }
+            else:
+                processed = preprocess_text(
+                    text,
+                    emoji_mode="sentiment",
+                    use_stemming=False,
+                )
+                model_indices.append(idx)
+                model_processed.append(processed)
+
+        if model_indices:
+            self.load_models()
+            X_tfidf = self.vectorizer.transform(model_processed)
+            preds = self.model.predict(X_tfidf)
+            labels = self.label_encoder.inverse_transform(preds)
+            decision_matrix = self.model.decision_function(X_tfidf)
+            class_labels = list(self.label_encoder.classes_)
+            is_multiclass = isinstance(decision_matrix, np.ndarray) and decision_matrix.ndim == 2
+
+            for pos, orig_idx in enumerate(model_indices):
+                if is_multiclass:
+                    row_scores = decision_matrix[pos]
+                    confidence = float(np.max(row_scores))
+                    all_scores = {
+                        str(class_labels[i]): float(score)
+                        for i, score in enumerate(row_scores)
+                    }
+                else:
+                    raw_score = float(decision_matrix[pos]) if isinstance(decision_matrix, np.ndarray) else float(decision_matrix)
+                    confidence = abs(raw_score)
+                    all_scores = {"score": confidence}
+
+                results[orig_idx] = {
+                    "predicted_label": str(labels[pos]),
+                    "confidence_score": confidence,
+                    "all_scores": all_scores,
+                    "processed_text": model_processed[pos],
+                    "original_text": texts[orig_idx],
+                }
+
+        return [r for r in results if r is not None]
 
 
 # Convenience function

@@ -42,12 +42,18 @@ class HybridSentimentEngine:
         self,
         confidence_threshold: float = 0.35,
         margin_threshold: float = 0.20,
-        enable_llm_fallback: bool = True
+        enable_llm_fallback: bool = True,
+        max_llm_verify: Optional[int] = None,
     ):
         self.local_predictor = SentimentPredictor()
         self.confidence_threshold = confidence_threshold
         self.margin_threshold = margin_threshold
         self.enable_llm_fallback = enable_llm_fallback
+        try:
+            env_cap = int(os.getenv("HYBRID_MAX_LLM_VERIFY", "25"))
+        except ValueError:
+            env_cap = 25
+        self.max_llm_verify = max(5, min(60, max_llm_verify if max_llm_verify is not None else env_cap))
         
         # Muat ai/.env jika env belum diset
         env_path = os.path.join(os.path.dirname(__file__), ".env")
@@ -125,7 +131,7 @@ class HybridSentimentEngine:
 
         try:
             texts_payload = [
-                {"id": i, "text": item["original_text"]}
+                {"id": i, "text": (item["original_text"] or "")[:280]}
                 for i, item in enumerate(items)
             ]
             
@@ -145,7 +151,8 @@ class HybridSentimentEngine:
                 model=self.model,
                 messages=[{"role": "user", "content": prompt}],
                 temperature=0.1,
-                max_tokens=2048
+                max_tokens=2048,
+                timeout=20.0,
             )
             
             raw_msg = response.choices[0].message.content
@@ -183,12 +190,13 @@ class HybridSentimentEngine:
 
     def predict_batch(self, texts: List[str]) -> List[Dict]:
         """
-        Prediksi batch cepat:
-        1. Prediksi semua teks dengan model lokal.
-        2. Kumpulkan yang ambigu.
-        3. Kirim hanya yang ambigu ke LLM dalam 1 panggilan cepat.
+        Prediksi batch cepat & terukur:
+        1. Prediksi semua teks sekaligus secara ter-vektorisasi dengan LinearSVC lokal (<50ms).
+        2. Kumpulkan teks yang ambigu dan urutkan dari confidence terendah.
+        3. Verifikasi maksimal `max_llm_verify` (default 25) teks paling ambigu dalam 1 panggilan LLM
+           agar latency backend tetap cepat & stabil meski menarik 100–500 komentar.
         """
-        results = [self.local_predictor.predict(t) for t in texts]
+        results = self.local_predictor.predict_batch(texts)
         
         if not self.enable_llm_fallback or not self.llm_client:
             return results
@@ -196,6 +204,9 @@ class HybridSentimentEngine:
         ambiguous_indices = [idx for idx, r in enumerate(results) if self.is_ambiguous(r)]
         
         if ambiguous_indices:
+            if len(ambiguous_indices) > self.max_llm_verify:
+                ambiguous_indices.sort(key=lambda idx: float(results[idx].get("confidence_score", 0.0)))
+                ambiguous_indices = ambiguous_indices[:self.max_llm_verify]
             ambiguous_items = [results[idx] for idx in ambiguous_indices]
             verified_items = self.verify_with_llm_batch(ambiguous_items)
             for idx, item in zip(ambiguous_indices, verified_items):

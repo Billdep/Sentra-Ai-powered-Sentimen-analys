@@ -60,3 +60,15 @@ Thumbs.db
 
 # Binaries & external tools
 ai/webharvy/
+
+# --- Android Mobile App (mobile/SentraPulse) ---
+mobile/**/.gradle/
+mobile/**/.kotlin/
+mobile/**/.idea/
+mobile/**/build/
+mobile/**/captures/
+mobile/**/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks

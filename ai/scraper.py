@@ -118,7 +118,7 @@ class BaseScraper:
     def __init__(self):
         self.platform: str = "unknown"
 
-    def scrape(self, identifier: str, limit: int = 30) -> Tuple[List[ScrapedComment], str]:
+    def scrape(self, identifier: str, limit: int = 100) -> Tuple[List[ScrapedComment], str]:
         """Return (comments, status_message). Tidak pernah mengembalikan data demo."""
         raise NotImplementedError
 
@@ -209,7 +209,12 @@ class YouTubeScraper(BaseScraper):
                 video_ids.append(str(info["id"]))
         return video_ids
 
-    def _download_video_comments(self, video_id: str, limit: int) -> List[ScrapedComment]:
+    def _download_video_comments(
+        self,
+        video_id: str,
+        limit: int,
+        deadline: Optional[float] = None,
+    ) -> List[ScrapedComment]:
         from youtube_comment_downloader import YoutubeCommentDownloader, SORT_BY_RECENT, SORT_BY_POPULAR
 
         downloader = YoutubeCommentDownloader()
@@ -217,9 +222,13 @@ class YouTubeScraper(BaseScraper):
         comments: List[ScrapedComment] = []
 
         for sort_mode in (SORT_BY_RECENT, SORT_BY_POPULAR):
+            if deadline is not None and time.monotonic() >= deadline:
+                break
             try:
                 gen = downloader.get_comments_from_url(video_url, sort_by=sort_mode)
                 for item in gen:
+                    if deadline is not None and time.monotonic() >= deadline:
+                        break
                     text = (item.get("text") or "").strip()
                     if not text:
                         continue
@@ -257,30 +266,59 @@ class YouTubeScraper(BaseScraper):
                 continue
         return comments
 
-    def scrape(self, identifier: str, limit: int = 30) -> Tuple[List[ScrapedComment], str]:
+    def scrape(self, identifier: str, limit: int = 100) -> Tuple[List[ScrapedComment], str]:
         if not identifier or not identifier.strip():
             return [], "URL atau channel YouTube kosong."
 
-        video_ids = self._resolve_video_ids(identifier, max_videos=3)
+        max_videos = 3 if limit <= 100 else (4 if limit <= 200 else 5)
+        video_ids = self._resolve_video_ids(identifier, max_videos=max_videos)
         if not video_ids:
             return [], f"Tidak dapat menemukan video YouTube dari input '{identifier}'."
 
-        per_video_limit = max(5, (limit + len(video_ids) - 1) // len(video_ids))
+        # Time budget agar penarikan ratusan komentar tetap cepat & responsif (return parsial jika habis)
+        time_budget = 25.0 if limit <= 100 else (35.0 if limit <= 250 else 45.0)
+        deadline = time.monotonic() + time_budget
+
         all_comments: List[ScrapedComment] = []
         seen_ids = set()
 
-        for vid in video_ids:
-            if len(all_comments) >= limit:
-                break
-            batch = self._download_video_comments(vid, min(per_video_limit, limit - len(all_comments)))
+        if len(video_ids) == 1:
+            batch = self._download_video_comments(video_ids[0], limit, deadline=deadline)
             for c in batch:
                 if c.id not in seen_ids:
                     seen_ids.add(c.id)
                     all_comments.append(c)
+        else:
+            # Tarik komentar beberapa video channel secara paralel untuk kecepatan maksimal
+            per_video_limit = min(limit, max(15, (limit + len(video_ids) - 1) // len(video_ids) + 20))
+            batches_by_idx: Dict[int, List[ScrapedComment]] = {}
+            with ThreadPoolExecutor(max_workers=min(len(video_ids), 4)) as executor:
+                fut_map = {
+                    executor.submit(self._download_video_comments, vid, per_video_limit, deadline): idx
+                    for idx, vid in enumerate(video_ids)
+                }
+                for fut in as_completed(fut_map):
+                    idx = fut_map[fut]
+                    try:
+                        batches_by_idx[idx] = fut.result()
+                    except Exception as e:
+                        logger.warning(f"Parallel YouTube video scrape error: {e}")
+                        batches_by_idx[idx] = []
+
+            for idx in sorted(batches_by_idx.keys()):
+                for c in batches_by_idx[idx]:
+                    if c.id not in seen_ids:
+                        seen_ids.add(c.id)
+                        all_comments.append(c)
+                        if len(all_comments) >= limit:
+                            break
+                if len(all_comments) >= limit:
+                    break
 
         if not all_comments:
             return [], f"Video ditemukan ({len(video_ids)} video), namun tidak ada komentar publik yang dapat ditarik."
-        return all_comments[:limit], f"Berhasil menarik {len(all_comments[:limit])} komentar nyata dari {len(video_ids)} video YouTube."
+        final_comments = all_comments[:limit]
+        return final_comments, f"Berhasil menarik {len(final_comments)} komentar nyata dari {len(video_ids)} video YouTube."
 
 
 # ==============================================================================
@@ -343,146 +381,223 @@ class GoogleReviewScraper(BaseScraper):
             target_url = f"https://www.google.com/maps/search/{quote_plus(raw)}"
 
         comments: List[ScrapedComment] = []
+        time_budget = 30.0 if limit <= 100 else (40.0 if limit <= 250 else 50.0)
+        deadline = time.monotonic() + time_budget
 
-        with sync_playwright() as p:
-            browser = p.chromium.launch(
-                headless=True,
-                args=["--disable-blink-features=AutomationControlled", "--no-sandbox"],
-            )
-            context = browser.new_context(
-                locale="id-ID",
-                user_agent=DEFAULT_USER_AGENT,
-                viewport={"width": 1280, "height": 900},
-            )
-            page = context.new_page()
-            try:
-                page.goto(target_url, wait_until="domcontentloaded", timeout=30000)
-                page.wait_for_timeout(3000)
+        try:
+            with sync_playwright() as p:
+                launch_args = [
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-gpu",
+                    "--disable-dev-shm-usage",
+                ]
+                try:
+                    browser = p.chromium.launch(headless=True, channel="chromium", args=launch_args)
+                except Exception:
+                    browser = p.chromium.launch(headless=True, args=launch_args)
+                context = browser.new_context(
+                    locale="id-ID",
+                    user_agent=DEFAULT_USER_AGENT,
+                    viewport={"width": 1280, "height": 900},
+                )
+                page = context.new_page()
 
-                # Handle Google cookie consent screen jika muncul
-                for sel in [
-                    'button:has-text("Accept all")',
-                    'button:has-text("Terima semua")',
-                    'button:has-text("Setuju")',
-                ]:
-                    try:
-                        btn = page.locator(sel).first
-                        if btn.is_visible(timeout=1500):
-                            btn.click()
-                            page.wait_for_timeout(1500)
-                            break
-                    except Exception:
-                        pass
+                # Blokir resource berat (gambar, media, font) agar loading & scrolling 2-3x lebih cepat
+                def _block_heavy_assets(route):
+                    if route.request.resource_type in ("image", "media", "font"):
+                        route.abort()
+                    else:
+                        route.continue_()
 
-                # Jika mendarat di daftar hasil pencarian (bukan halaman tempat langsung), klik hasil pertama
-                if "/maps/search/" in page.url and page.locator("a.hfpxzc").count() > 0:
-                    try:
-                        page.locator("a.hfpxzc").first.click()
-                        page.wait_for_timeout(3000)
-                    except Exception:
-                        pass
+                page.route("**/*", _block_heavy_assets)
 
-                # Klik tab "Ulasan" / "Reviews"
-                clicked_tab = False
-                for tab_sel in [
-                    'button[role="tab"]:has-text("Ulasan")',
-                    'button[role="tab"]:has-text("Reviews")',
-                    'button[aria-label*="Ulasan"]',
-                    'button[aria-label*="Reviews"]',
-                ]:
-                    try:
-                        tab = page.locator(tab_sel).first
-                        if tab.is_visible(timeout=2500):
-                            tab.click()
-                            clicked_tab = True
-                            page.wait_for_timeout(2500)
-                            break
-                    except Exception:
-                        pass
+                try:
+                    page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+                    page.wait_for_timeout(2000)
 
-                # Scroll container ulasan untuk memuat hingga `limit` ulasan
-                scroll_rounds = max(3, min(12, (limit // 5) + 2))
-                for _ in range(scroll_rounds):
-                    # Klik tombol "Lainnya" / "More" agar teks ulasan penuh
-                    try:
-                        more_buttons = page.locator("button.w8nwRe")
-                        count_more = min(more_buttons.count(), 15)
-                        for idx in range(count_more):
+                    # Handle Google cookie consent screen jika muncul
+                    for sel in [
+                        'button:has-text("Accept all")',
+                        'button:has-text("Terima semua")',
+                        'button:has-text("Setuju")',
+                    ]:
+                        try:
+                            btn = page.locator(sel).first
+                            if btn.is_visible(timeout=1000):
+                                btn.click()
+                                page.wait_for_timeout(1200)
+                                break
+                        except Exception:
+                            pass
+
+                    # Jika mendarat di daftar hasil pencarian (bukan halaman tempat langsung), klik hasil pertama
+                    if "/maps/search/" in page.url:
+                        try:
+                            page.wait_for_selector("a.hfpxzc", timeout=5000)
+                        except Exception:
+                            pass
+                        if page.locator("a.hfpxzc").count() > 0:
                             try:
-                                more_buttons.nth(idx).click(timeout=500)
+                                page.locator("a.hfpxzc").first.click()
+                                page.wait_for_timeout(2200)
                             except Exception:
                                 pass
-                    except Exception:
-                        pass
 
-                    cards_count = page.locator("div.jftiEf").count()
-                    if cards_count >= limit:
-                        break
+                    # Klik tab "Ulasan" / "Reviews" (atau tombol "Ulasan lainnya")
+                    clicked_tab = False
+                    for tab_sel in [
+                        'button[role="tab"]:has-text("Ulasan")',
+                        'button[role="tab"]:has-text("Reviews")',
+                        'button[aria-label*="Ulasan"]',
+                        'button[aria-label*="Reviews"]',
+                        'button:has-text("Ulasan lainnya")',
+                        'button:has-text("More reviews")',
+                    ]:
+                        try:
+                            tab = page.locator(tab_sel).first
+                            if tab.is_visible(timeout=1800):
+                                tab.click()
+                                clicked_tab = True
+                                try:
+                                    page.wait_for_selector("div.jftiEf", timeout=5000)
+                                except Exception:
+                                    page.wait_for_timeout(1500)
+                                break
+                        except Exception:
+                            pass
 
-                    # Scroll scrollable panel
+                    # Adaptive scroll dengan early-stop & time budget (tanpa klik tombol "More" tiap iterasi)
+                    max_rounds = max(6, min(40, (limit // 8) + 4))
+                    prev_count = 0
+                    stale_rounds = 0
+                    limited_view_detected = False
+
+                    for _ in range(max_rounds):
+                        if time.monotonic() >= deadline:
+                            break
+
+                        cards_count = page.locator("div.jftiEf").count()
+                        if cards_count >= limit:
+                            break
+
+                        # Deteksi Google Maps Limited View (memerlukan login Google untuk ulasan lebih banyak)
+                        if cards_count > 0 and cards_count == prev_count:
+                            is_limited = page.evaluate(
+                                """() => {
+                                    const txt = (document.body.innerText || '').toLowerCase();
+                                    return txt.includes('tampilan terbatas') || txt.includes('limited view');
+                                }"""
+                            )
+                            if is_limited:
+                                limited_view_detected = True
+                                break
+
+                        if cards_count == prev_count and cards_count > 0:
+                            stale_rounds += 1
+                            if stale_rounds >= 3:
+                                break
+                        else:
+                            stale_rounds = 0
+                            prev_count = cards_count
+
+                        # Scroll scrollable panel ulasan (cari parent scrollable dari kartu ulasan atau container Maps)
+                        page.evaluate(
+                            """() => {
+                                const firstCard = document.querySelector('div.jftiEf');
+                                let el = firstCard ? firstCard.parentElement : null;
+                                while (el && el !== document.body) {
+                                    const style = window.getComputedStyle(el);
+                                    if ((style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 20) {
+                                        el.scrollTop = el.scrollHeight;
+                                        return true;
+                                    }
+                                    el = el.parentElement;
+                                }
+                                const containers = Array.from(document.querySelectorAll('div.m6QErb.DxyBCb, div[role="feed"]'));
+                                const target = containers.find(c => c.scrollHeight > c.clientHeight + 20) || containers[containers.length - 1];
+                                if (target) {
+                                    target.scrollTop = target.scrollHeight;
+                                    return true;
+                                }
+                                return false;
+                            }"""
+                        )
+                        page.wait_for_timeout(650)
+
+                    # Satu kali batch klik seluruh tombol "Lainnya" / "More" via JS (<50ms) sebelum ekstraksi
                     page.evaluate(
                         """() => {
-                            const containers = Array.from(document.querySelectorAll('div.m6QErb.DxyBCb'));
-                            const target = containers.find(el => el.scrollHeight > el.clientHeight) || containers[containers.length - 1];
-                            if (target) target.scrollTop = target.scrollHeight;
+                            const btns = document.querySelectorAll('button.w8nwRe');
+                            btns.forEach(b => { try { b.click(); } catch(e) {} });
                         }"""
                     )
-                    page.wait_for_timeout(1200)
+                    page.wait_for_timeout(250)
 
-                canonical_url = page.url
+                    canonical_url = page.url
 
-                # Ekstrak ulasan dari DOM
-                extracted = page.evaluate(
-                    """(maxCount) => {
-                        const cards = Array.from(document.querySelectorAll('div.jftiEf'));
-                        const out = [];
-                        for (const card of cards) {
-                            const textEl = card.querySelector('span.wiI7pd');
-                            const text = textEl ? textEl.innerText.trim() : '';
-                            if (!text) continue;
-                            const authorEl = card.querySelector('div.d4r55');
-                            const author = authorEl ? authorEl.innerText.trim() : 'Google Reviewer';
-                            const reviewId = card.getAttribute('data-review-id') || '';
-                            const likeEl = card.querySelector('span.pkWtMe');
-                            const likes = likeEl ? likeEl.innerText.trim() : '0';
-                            out.push({ id: reviewId, user: author, text, likes });
-                            if (out.length >= maxCount) break;
-                        }
-                        return out;
-                    }""",
-                    limit,
-                )
-
-                seen = set()
-                for item in extracted:
-                    text = (item.get("text") or "").strip()
-                    if not text:
-                        continue
-                    rid = item.get("id") or _stable_id("gmaps", item.get("user", ""), text[:50])
-                    if rid in seen:
-                        continue
-                    seen.add(rid)
-                    comments.append(
-                        ScrapedComment(
-                            id=rid,
-                            platform=self.platform,
-                            user=item.get("user") or "Google Reviewer",
-                            text=text,
-                            created_at=None,
-                            source_url=canonical_url,
-                            likes=_parse_int_count(item.get("likes")),
-                            replies=0,
-                        )
+                    # Ekstrak ulasan dari DOM
+                    extracted = page.evaluate(
+                        """(maxCount) => {
+                            const cards = Array.from(document.querySelectorAll('div.jftiEf'));
+                            const out = [];
+                            for (const card of cards) {
+                                const textEl = card.querySelector('span.wiI7pd') || card.querySelector('div.MyEned span');
+                                const text = textEl ? textEl.innerText.trim() : '';
+                                if (!text) continue;
+                                const authorEl = card.querySelector('div.d4r55') || card.querySelector('button.al6Kxe');
+                                const author = authorEl ? authorEl.innerText.trim() : 'Google Reviewer';
+                                const reviewId = card.getAttribute('data-review-id') || '';
+                                const likeEl = card.querySelector('span.pkWtMe');
+                                const likes = likeEl ? likeEl.innerText.trim() : '0';
+                                out.push({ id: reviewId, user: author, text, likes });
+                                if (out.length >= maxCount) break;
+                            }
+                            return out;
+                        }""",
+                        limit,
                     )
 
-                if not comments:
-                    hint = "Tab Ulasan tidak ditemukan" if not clicked_tab else "Tidak ada ulasan teks yang ditemukan"
-                    return [], f"Google Maps: {hint} pada URL tersebut."
-                return comments, f"Berhasil menarik {len(comments)} ulasan nyata dari Google Maps."
-            finally:
-                browser.close()
+                    seen = set()
+                    for item in extracted:
+                        text = (item.get("text") or "").strip()
+                        if not text:
+                            continue
+                        rid = item.get("id") or _stable_id("gmaps", item.get("user", ""), text[:50])
+                        if rid in seen:
+                            continue
+                        seen.add(rid)
+                        comments.append(
+                            ScrapedComment(
+                                id=rid,
+                                platform=self.platform,
+                                user=item.get("user") or "Google Reviewer",
+                                text=text,
+                                created_at=None,
+                                source_url=canonical_url,
+                                likes=_parse_int_count(item.get("likes")),
+                                replies=0,
+                            )
+                        )
 
-    def scrape(self, identifier: str, limit: int = 30) -> Tuple[List[ScrapedComment], str]:
+                    if not comments:
+                        hint = "Tab Ulasan tidak ditemukan" if not clicked_tab else "Tidak ada ulasan teks yang ditemukan"
+                        return [], f"Google Maps: {hint} pada URL tersebut."
+                    if limited_view_detected and len(comments) < limit:
+                        return (
+                            comments,
+                            f"Berhasil menarik {len(comments)} ulasan nyata dari Google Maps (Google Maps membatasi ulasan publik tanpa login ke tampilan terbatas).",
+                        )
+                    return comments, f"Berhasil menarik {len(comments)} ulasan nyata dari Google Maps."
+                finally:
+                    browser.close()
+        except Exception as e:
+            err_str = str(e)
+            if "Executable doesn't exist" in err_str or "playwright install" in err_str.lower():
+                return [], "Google Maps: Browser Playwright Chromium belum terpasang di server. Jalankan 'python -m playwright install chromium' di folder ai/."
+            raise
+
+    def scrape(self, identifier: str, limit: int = 100) -> Tuple[List[ScrapedComment], str]:
         if not identifier or not identifier.strip():
             return [], "URL atau nama lokasi Google Maps kosong."
 
@@ -1153,7 +1268,7 @@ class InstagramScraper(BaseScraper):
                 break
         return comments
 
-    def scrape(self, identifier: str, limit: int = 30) -> Tuple[List[ScrapedComment], str]:
+    def scrape(self, identifier: str, limit: int = 100) -> Tuple[List[ScrapedComment], str]:
         if not identifier or not identifier.strip():
             return [], "URL postingan atau profil Instagram kosong."
 
@@ -1449,7 +1564,7 @@ class TwitterScraper(BaseScraper):
                 break
         return comments
 
-    def scrape(self, identifier: str, limit: int = 30) -> Tuple[List[ScrapedComment], str]:
+    def scrape(self, identifier: str, limit: int = 100) -> Tuple[List[ScrapedComment], str]:
         if not identifier or not identifier.strip():
             return [], "Username atau query X (Twitter) kosong."
 
@@ -1534,7 +1649,7 @@ class MultiPlatformScraper:
     def scrape_all_with_status(
         self,
         platform_configs: List[Dict[str, str]],
-        limit_per_platform: int = 30,
+        limit_per_platform: int = 100,
     ) -> Tuple[List[ScrapedComment], List[Dict]]:
         """Jalankan semua scraper secara paralel via ThreadPoolExecutor."""
         if not platform_configs:
@@ -1553,7 +1668,7 @@ class MultiPlatformScraper:
             for future in as_completed(future_to_idx):
                 idx = future_to_idx[future]
                 try:
-                    ordered_results[idx] = future.result(timeout=60)
+                    ordered_results[idx] = future.result(timeout=75)
                 except Exception as e:
                     cfg = platform_configs[idx]
                     ordered_results[idx] = PlatformScrapeResult(
@@ -1582,7 +1697,7 @@ class MultiPlatformScraper:
     def scrape_all(
         self,
         platform_configs: List[Dict[str, str]],
-        limit_per_platform: int = 30,
+        limit_per_platform: int = 100,
     ) -> List[ScrapedComment]:
         comments, _ = self.scrape_all_with_status(platform_configs, limit_per_platform)
         return comments
@@ -1607,7 +1722,7 @@ def _serialize_comments(comments: List[ScrapedComment]) -> List[Dict]:
 
 def scrape_comments_with_status(
     platform_configs: List[Dict[str, str]],
-    limit: int = 30,
+    limit: int = 100,
 ) -> Tuple[List[Dict], List[Dict]]:
     """Scrape paralel 100% data nyata + kembalikan status per platform."""
     scraper = MultiPlatformScraper()
@@ -1617,7 +1732,7 @@ def scrape_comments_with_status(
 
 def scrape_comments(
     platform_configs: List[Dict[str, str]],
-    limit: int = 30,
+    limit: int = 100,
 ) -> List[Dict]:
     """Convenience function kompatibel mundur untuk scraping 100% data nyata."""
     comments, _ = scrape_comments_with_status(platform_configs, limit)

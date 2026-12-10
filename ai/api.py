@@ -160,7 +160,7 @@ class BusinessProfileRequest(BaseModel):
     values: Optional[List[str]] = Field(default_factory=list, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default_factory=list, max_length=10)
     default_engine: EngineType = Field(default="hybrid")
-    default_limit_per_platform: int = Field(default=30, ge=1, le=100)
+    default_limit_per_platform: int = Field(default=100, ge=1, le=500)
 
 
 class BusinessProfileUpdateRequest(BaseModel):
@@ -170,13 +170,13 @@ class BusinessProfileUpdateRequest(BaseModel):
     values: Optional[List[str]] = Field(default=None, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default=None, max_length=10)
     default_engine: Optional[EngineType] = Field(default=None)
-    default_limit_per_platform: Optional[int] = Field(default=None, ge=1, le=100)
+    default_limit_per_platform: Optional[int] = Field(default=None, ge=1, le=500)
 
 
 class AnalyzeRequest(BaseModel):
     brand_name: str = Field(..., min_length=1, max_length=100)
     platforms: List[PlatformConfig] = Field(default_factory=list, max_length=10)
-    limit_per_platform: int = Field(default=30, ge=1, le=100)
+    limit_per_platform: Optional[int] = Field(default=None, ge=1, le=500)
     engine: EngineType = Field(default="hybrid")
     brand_industry: Optional[str] = Field(default="", max_length=100)
     brand_positioning: Optional[str] = Field(default="", max_length=500)
@@ -421,12 +421,21 @@ def _execute_analysis_pipeline(
     brand_positioning = request.brand_positioning or (saved_profile.get("positioning", "") if saved_profile else "")
     brand_values = request.brand_values or (saved_profile.get("values", []) if saved_profile else [])
 
-    _emit("connecting", 10, f"Menghubungkan ke {len(platform_configs)} sumber data nyata...")
-    print(f"🔍 Analyzing {request.brand_name} [engine={request.engine}] across {len(platform_configs)} platform(s)...")
+    effective_limit = request.limit_per_platform
+    if effective_limit is None:
+        effective_limit = (
+            int(saved_profile.get("default_limit_per_platform") or 100)
+            if saved_profile
+            else 100
+        )
+    effective_limit = max(1, min(500, int(effective_limit)))
 
-    _emit("collecting_feedback", 30, "Menarik ulasan & komentar nyata secara paralel...")
+    _emit("connecting", 10, f"Menghubungkan ke {len(platform_configs)} sumber data nyata...")
+    print(f"🔍 Analyzing {request.brand_name} [engine={request.engine}, limit={effective_limit}/platform] across {len(platform_configs)} platform(s)...")
+
+    _emit("collecting_feedback", 30, f"Menarik hingga {effective_limit} ulasan/platform secara paralel...")
     raw_comments, platform_status = scrape_comments_with_status(
-        platform_configs, request.limit_per_platform
+        platform_configs, effective_limit
     )
 
     if not raw_comments:

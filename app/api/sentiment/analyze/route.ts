@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
       body: JSON.stringify({
         brand_name: body.brand_name,
         platforms: body.platforms,
-        limit_per_platform: body.limit_per_platform || 30,
+        limit_per_platform: body.limit_per_platform || 100,
         engine: body.engine || "hybrid",
         brand_industry: body.brand_industry || "",
         brand_positioning: body.brand_positioning || "",

@@ -71,7 +71,7 @@ def init_db() -> None:
                 values_json TEXT DEFAULT '[]',
                 platforms_json TEXT DEFAULT '[]',
                 default_engine TEXT DEFAULT 'hybrid',
-                default_limit_per_platform INTEGER DEFAULT 30,
+                default_limit_per_platform INTEGER DEFAULT 100,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
             );
@@ -356,7 +356,7 @@ def _row_to_profile(r: sqlite3.Row) -> Dict:
         "values": json.loads(r["values_json"] or "[]"),
         "platforms": json.loads(r["platforms_json"] or "[]"),
         "default_engine": r["default_engine"] or "hybrid",
-        "default_limit_per_platform": int(r["default_limit_per_platform"] or 30),
+        "default_limit_per_platform": int(r["default_limit_per_platform"] or 100),
         "created_at": r["created_at"],
         "updated_at": r["updated_at"],
     }
@@ -389,7 +389,7 @@ def upsert_business_profile(
     values: Optional[List[str]] = None,
     platforms: Optional[List[Dict]] = None,
     default_engine: str = "hybrid",
-    default_limit_per_platform: int = 30,
+    default_limit_per_platform: int = 100,
 ) -> Dict:
     init_db()
     now_iso = datetime.now().isoformat()
