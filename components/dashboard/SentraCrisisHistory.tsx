@@ -5,8 +5,18 @@
 "use client"
 
 import { useState } from "react"
-import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { History, Download, Printer, ExternalLink } from "lucide-react"
+import { PlatformIcon, getPlatformMeta } from "@/components/brand/platform-icon"
+import {
+  Panel,
+  DataTable,
+  Pill,
+  EmptyState,
+  severityPill,
+  statusPill,
+} from "@/components/dashboard/primitives"
+import { cn } from "@/lib/utils"
 import type { SentraCrisisHistoryItem } from "@/types/sentra"
 
 interface Props {
@@ -17,42 +27,6 @@ interface Props {
     status: "Monitoring" | "In Progress" | "Resolved",
     resolution?: string
   ) => Promise<void>
-}
-
-const getPlatformIcon = (platform: string): string => {
-  const icons: Record<string, string> = {
-    twitter: "𝕏",
-    instagram: "📷",
-    tiktok: "🎵",
-    google: "⭐",
-    shopee: "🛒",
-    tokopedia: "🛍️",
-    youtube: "▶️",
-    website: "🌐",
-  }
-  return icons[platform.toLowerCase()] || "📱"
-}
-
-const getSeverityStyles = (severity: string) => {
-  switch (severity) {
-    case "High":
-      return "bg-red-100 text-red-700"
-    case "Medium":
-      return "bg-yellow-100 text-yellow-700"
-    default:
-      return "bg-green-100 text-green-700"
-  }
-}
-
-const getStatusStyles = (status: string) => {
-  switch (status) {
-    case "Resolved":
-      return "bg-green-100 text-green-700 border-green-200"
-    case "In Progress":
-      return "bg-blue-100 text-blue-700 border-blue-200"
-    default:
-      return "bg-gray-100 text-gray-700 border-gray-200"
-  }
 }
 
 const escapeCsv = (val: string) => `"${String(val).replace(/"/g, '""')}"`
@@ -128,150 +102,122 @@ export function SentraCrisisHistory({ items, onTimeRangeChange, onUpdateCrisis }
   }
 
   return (
-    <Card className="bg-white shadow-sm border border-gray-200">
-      <CardContent className="p-6">
-        <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold text-gray-900">Crisis History</h2>
-            <span className="text-xs bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full font-medium">
-              {filteredItems.length} isu
-            </span>
-          </div>
-          <div className="flex space-x-2">
-            <select
-              value={severityFilter}
-              onChange={(e) => {
-                setSeverityFilter(e.target.value)
-                onTimeRangeChange?.(e.target.value)
-              }}
-              className="bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 text-sm text-gray-700 cursor-pointer"
-            >
-              <option value="all">All Severities</option>
-              <option value="high">High Severity</option>
-              <option value="medium">Medium Severity</option>
-              <option value="low">Low Severity</option>
-            </select>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-gray-700 border-gray-300"
-              onClick={handleExportPDF}
-            >
-              PDF
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-gray-700 border-gray-300"
-              onClick={handleExportCSV}
-            >
-              CSV
-            </Button>
-          </div>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="text-left text-sm text-gray-500 border-b border-gray-200">
-                <th className="pb-3 font-medium">Issue</th>
-                <th className="pb-3 font-medium">Platform</th>
-                <th className="pb-3 font-medium">Mentions</th>
-                <th className="pb-3 font-medium">Severity</th>
-                <th className="pb-3 font-medium">Status</th>
-                <th className="pb-3 font-medium">Date</th>
-                <th className="pb-3 font-medium">Resolution</th>
-                <th className="pb-3 font-medium">Action</th>
+    <Panel
+      title={
+        <span className="flex items-center gap-2">
+          Crisis History
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 tabular">
+            {filteredItems.length} isu
+          </span>
+        </span>
+      }
+      description="Klaster krisis tersimpan beserta status penanganannya."
+      icon={History}
+      actions={
+        <>
+          <select
+            aria-label="Filter severity"
+            value={severityFilter}
+            onChange={(e) => {
+              setSeverityFilter(e.target.value)
+              onTimeRangeChange?.(e.target.value)
+            }}
+            className="select-base h-8 text-xs"
+          >
+            <option value="all">Semua severity</option>
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+          <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs" onClick={handleExportPDF}>
+            <Printer className="h-3.5 w-3.5" />
+            PDF
+          </Button>
+          <Button variant="outline" size="sm" className="h-8 rounded-lg text-xs" onClick={handleExportCSV}>
+            <Download className="h-3.5 w-3.5" />
+            CSV
+          </Button>
+        </>
+      }
+      bodyClassName="p-0"
+    >
+      {filteredItems.length > 0 ? (
+        <DataTable head={["Issue", "Platform", "Mentions", "Severity", "Status", "Date", "Resolution", "Source"]}>
+          {filteredItems.map((item) => {
+            const isNumericDbId = /^\d+$/.test(item.id)
+            return (
+              <tr key={item.id} className="group hover:bg-slate-50/70">
+                <td className="font-medium text-slate-900">{item.issue}</td>
+                <td>
+                  <span className="inline-flex items-center gap-2 text-slate-600">
+                    <PlatformIcon platform={item.platform} badge size="xs" />
+                    {getPlatformMeta(item.platform).label}
+                  </span>
+                </td>
+                <td>
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700 tabular">
+                    {item.mentions}
+                  </span>
+                </td>
+                <td>
+                  <Pill className={severityPill(item.severity)} dot>
+                    {item.severity}
+                  </Pill>
+                </td>
+                <td>
+                  {onUpdateCrisis && isNumericDbId ? (
+                    <select
+                      aria-label={`Status untuk ${item.issue}`}
+                      disabled={updatingId === item.id}
+                      value={item.status}
+                      onChange={(e) =>
+                        handleStatusChange(item, e.target.value as "Monitoring" | "In Progress" | "Resolved")
+                      }
+                      className={cn(
+                        "cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-semibold ring-1 ring-inset focus:outline-none disabled:opacity-60",
+                        statusPill(item.status)
+                      )}
+                    >
+                      <option value="Monitoring">Monitoring</option>
+                      <option value="In Progress">In Progress</option>
+                      <option value="Resolved">Resolved</option>
+                    </select>
+                  ) : (
+                    <Pill className={statusPill(item.status)} dot>
+                      {item.status}
+                    </Pill>
+                  )}
+                </td>
+                <td className="whitespace-nowrap text-xs text-slate-500 tabular">{item.date}</td>
+                <td className="max-w-[200px] truncate text-xs text-slate-500" title={item.resolution}>
+                  {item.resolution}
+                </td>
+                <td>
+                  {item.source_url && item.source_url !== "#" ? (
+                    <a
+                      href={item.source_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:underline"
+                    >
+                      Buka <ExternalLink className="h-3 w-3" />
+                    </a>
+                  ) : (
+                    <span className="text-xs text-slate-400">—</span>
+                  )}
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {filteredItems.length > 0 ? (
-                filteredItems.map((item) => {
-                  const isNumericDbId = /^\d+$/.test(item.id)
-                  return (
-                    <tr key={item.id} className="border-b border-gray-100 hover:bg-gray-50 group">
-                      <td className="py-3 text-sm text-gray-900 font-medium">{item.issue}</td>
-                      <td className="py-3 text-sm text-gray-600">
-                        <span className="flex items-center gap-1">
-                          {getPlatformIcon(item.platform)} {item.platform}
-                        </span>
-                      </td>
-                      <td className="py-3 text-sm text-gray-600">
-                        <span className="bg-gray-100 px-2 py-0.5 rounded text-xs font-medium">
-                          {item.mentions} mentions
-                        </span>
-                      </td>
-                      <td className="py-3">
-                        <span
-                          className={`text-xs px-2 py-1 rounded font-medium ${getSeverityStyles(
-                            item.severity
-                          )}`}
-                        >
-                          {item.severity}
-                        </span>
-                      </td>
-                      <td className="py-3">
-                        {onUpdateCrisis && isNumericDbId ? (
-                          <select
-                            disabled={updatingId === item.id}
-                            value={item.status}
-                            onChange={(e) =>
-                              handleStatusChange(
-                                item,
-                                e.target.value as "Monitoring" | "In Progress" | "Resolved"
-                              )
-                            }
-                            className={`text-xs px-2 py-1 rounded border font-medium cursor-pointer ${getStatusStyles(
-                              item.status
-                            )}`}
-                          >
-                            <option value="Monitoring">Monitoring</option>
-                            <option value="In Progress">In Progress</option>
-                            <option value="Resolved">Resolved</option>
-                          </select>
-                        ) : (
-                          <span
-                            className={`text-xs px-2 py-1 rounded font-medium ${getStatusStyles(
-                              item.status
-                            )}`}
-                          >
-                            {item.status}
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 text-sm text-gray-500">{item.date}</td>
-                      <td className="py-3 text-sm text-gray-500 max-w-[200px] truncate" title={item.resolution}>
-                        {item.resolution}
-                      </td>
-                      <td className="py-3">
-                        {item.source_url && item.source_url !== "#" ? (
-                          <a
-                            href={item.source_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-xs text-[#B10100] hover:underline font-medium opacity-70 group-hover:opacity-100 transition-opacity"
-                          >
-                            View Source →
-                          </a>
-                        ) : (
-                          <span className="text-xs text-gray-400 italic">No direct link</span>
-                        )}
-                      </td>
-                    </tr>
-                  )
-                })
-              ) : (
-                <tr>
-                  <td colSpan={8} className="py-8 text-center text-gray-500">
-                    No crisis history matching filter
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </CardContent>
-    </Card>
+            )
+          })}
+        </DataTable>
+      ) : (
+        <EmptyState
+          icon={History}
+          title="Tidak ada riwayat krisis"
+          description="Belum ada isu yang sesuai dengan filter severity saat ini."
+        />
+      )}
+    </Panel>
   )
 }
 

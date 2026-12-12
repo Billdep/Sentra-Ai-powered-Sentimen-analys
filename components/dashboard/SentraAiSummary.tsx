@@ -1,13 +1,13 @@
 /**
  * AI Summary Component
- * Displays AI-generated analysis and suggested response
+ * Displays AI-generated analysis and editable suggested response with export actions.
  */
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Download, Copy, Check, Flag } from "lucide-react"
+import { Panel, Pill } from "@/components/dashboard/primitives"
+import { Download, Copy, Check, Sparkles, FileText, MessageSquareQuote } from "lucide-react"
 import type { SentraAiSummary as SentraAiSummaryType } from "@/types/sentra"
 
 interface Props {
@@ -34,7 +34,6 @@ export function SentraAiSummary({ aiSummary, onGetPrRecommendation }: Props) {
   }
 
   const handleDownloadReport = () => {
-    // Create a simple text report
     const reportContent = `SENTRA Sentiment Analysis Report
 Generated: ${new Date().toLocaleString()}
 
@@ -55,20 +54,17 @@ ${response}
     URL.revokeObjectURL(url)
   }
 
-  // Safe markdown rendering without dangerouslySetInnerHTML to prevent XSS
   const renderMarkdown = (text: string) => {
     return text.split("\n").map((line, i) => {
       const isBullet = line.startsWith("• ") || line.startsWith("- ")
       const isNumbered = /^\d+\.\s/.test(line)
       const content = isBullet ? line.substring(2) : isNumbered ? line.replace(/^\d+\.\s/, "") : line
 
-      // Parse bold **text** safely into React elements
       const parts = content.split(/(\*\*.+?\*\*)/g)
-
       const formattedContent = parts.map((part, idx) => {
         if (part.startsWith("**") && part.endsWith("**")) {
           return (
-            <strong key={idx} className="font-semibold text-gray-900">
+            <strong key={idx} className="font-semibold text-slate-900">
               {part.slice(2, -2)}
             </strong>
           )
@@ -78,7 +74,7 @@ ${response}
 
       if (isBullet) {
         return (
-          <li key={i} className="ml-4 list-disc text-gray-700">
+          <li key={i} className="ml-4 list-disc text-slate-700">
             {formattedContent}
           </li>
         )
@@ -86,14 +82,14 @@ ${response}
 
       if (isNumbered) {
         return (
-          <li key={i} className="ml-4 list-decimal text-gray-700">
+          <li key={i} className="ml-4 list-decimal text-slate-700">
             {formattedContent}
           </li>
         )
       }
 
       return (
-        <span key={i} className="block text-gray-700 min-h-[1.25rem]">
+        <span key={i} className="block min-h-[1.25rem] text-slate-700">
           {formattedContent}
         </span>
       )
@@ -101,69 +97,79 @@ ${response}
   }
 
   return (
-    <Card className="bg-white shadow-sm border border-gray-200">
-      <CardContent className="p-6">
-        <div className="flex items-center gap-3 mb-4">
-          <span className="text-2xl">🤖</span>
-          <h2 className="text-lg font-semibold text-gray-900">AI Summary</h2>
-          <span className="bg-[#B10100]/10 text-[#B10100] text-xs px-2 py-1 rounded font-medium">
-            Hybrid AI (SVM + LLM)
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* Analysis */}
-          <div>
-            <h3 className="font-medium text-[#B10100] mb-3">📊 Ringkasan Analisis</h3>
-            <div className="bg-gray-50 p-4 rounded-lg border border-gray-100 max-h-64 overflow-y-auto">
-              <div className="text-sm text-gray-700 leading-relaxed">
-                {renderMarkdown(aiSummary.analysis_markdown)}
-              </div>
-            </div>
-          </div>
-
-          {/* Suggested Response */}
-          <div>
-            <h3 className="font-medium text-[#B10100] mb-3">💬 Suggested Response</h3>
-            <textarea
-              className="w-full border border-gray-200 rounded-lg p-4 h-64 focus:outline-none focus:ring-2 focus:ring-[#B10100] focus:border-[#B10100] text-sm text-gray-700 bg-white resize-none"
-              value={response}
-              onChange={(e) => setResponse(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap gap-3 mt-6">
-          <Button
-            className="bg-[#B10100] hover:bg-[#910100] text-white"
-            onClick={handleDownloadReport}
-          >
-            <Download className="h-4 w-4 mr-2" />
-            Download Report
-          </Button>
+    <Panel
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          AI Executive Summary
+          <Pill className="bg-brand-50 text-brand-700 ring-brand-200">Hybrid AI (SVM + LLM)</Pill>
+        </span>
+      }
+      description="Ringkasan otomatis isu utama dan draf tanggapan resmi siap pakai."
+      icon={Sparkles}
+      actions={
+        <>
           <Button
             variant="outline"
-            className="border-[#B10100] text-[#B10100] hover:bg-[#B10100]/5"
-            onClick={handleCopyResponse}
+            size="sm"
+            className="h-8 rounded-lg text-xs"
+            onClick={handleDownloadReport}
           >
-            {copied ? <Check className="h-4 w-4 mr-2" /> : <Copy className="h-4 w-4 mr-2" />}
-            {copied ? "Copied!" : "Copy Response"}
+            <Download className="h-3.5 w-3.5" />
+            Export .TXT
           </Button>
           {onGetPrRecommendation && (
             <Button
-              variant="outline"
-              className="border-gray-300 text-gray-700 hover:bg-gray-100"
+              size="sm"
+              className="h-8 rounded-lg bg-brand-600 text-xs text-white hover:bg-brand-700"
               onClick={onGetPrRecommendation}
             >
-              <Flag className="h-4 w-4 mr-2" />
-              Get PR Recommendation
+              <Sparkles className="h-3.5 w-3.5" />
+              PR Strategy
             </Button>
           )}
+        </>
+      }
+    >
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        {/* Analysis */}
+        <div className="flex flex-col">
+          <div className="mb-2.5 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+            <FileText className="h-3.5 w-3.5 text-brand-600" />
+            Ringkasan Analisis
+          </div>
+          <div className="scrollbar-thin h-64 overflow-y-auto rounded-xl border border-slate-200/80 bg-slate-50/70 p-4">
+            <div className="space-y-1 text-sm leading-relaxed text-slate-700">
+              {renderMarkdown(aiSummary.analysis_markdown)}
+            </div>
+          </div>
         </div>
-      </CardContent>
-    </Card>
+
+        {/* Suggested Response */}
+        <div className="flex flex-col">
+          <div className="mb-2.5 flex items-center justify-between">
+            <span className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-500">
+              <MessageSquareQuote className="h-3.5 w-3.5 text-brand-600" />
+              Suggested Response
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyResponse}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900"
+            >
+              {copied ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "Tersalin" : "Salin"}
+            </button>
+          </div>
+          <textarea
+            aria-label="Suggested Response"
+            className="scrollbar-thin h-64 w-full resize-none rounded-xl border border-slate-200 bg-white p-4 text-sm leading-relaxed text-slate-700 transition-colors focus:border-brand-600 focus:outline-none focus:ring-2 focus:ring-brand-600/15"
+            value={response}
+            onChange={(e) => setResponse(e.target.value)}
+          />
+        </div>
+      </div>
+    </Panel>
   )
 }
 
 export default SentraAiSummary
-

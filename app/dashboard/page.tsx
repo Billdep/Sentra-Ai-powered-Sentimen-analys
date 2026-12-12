@@ -1,16 +1,15 @@
 "use client"
 
-import { useState, useEffect, useCallback } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import { useRouter } from "next/navigation"
 import {
   Bell,
-  User,
   ChevronDown,
-  BarChart3,
+  LayoutDashboard,
   TrendingUp,
   MessageCircle,
   History,
-  AlertTriangle,
+  FileText,
   Settings,
   LogOut,
   Loader2,
@@ -22,6 +21,22 @@ import {
   Search,
   Cpu,
   Send,
+  ShieldAlert,
+  AlertTriangle,
+  BellRing,
+  Database,
+  Instagram,
+  Building2,
+  Copy,
+  Check,
+  Sparkles,
+  ArrowUpRight,
+  ArrowDownRight,
+  Gauge,
+  Activity,
+  MessagesSquare,
+  BarChart3,
+  Menu,
 } from "lucide-react"
 import {
   ResponsiveContainer,
@@ -34,10 +49,24 @@ import {
   Legend,
 } from "recharts"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { SentraLogo } from "@/components/brand/logo"
+import { PlatformIcon, getPlatformMeta } from "@/components/brand/platform-icon"
+import {
+  PageHeader,
+  Panel,
+  StatCard,
+  EmptyState,
+  Notice,
+  Pill,
+  DataTable,
+  sentimentPill,
+  severityPill,
+  statusPill,
+} from "@/components/dashboard/primitives"
+import { cn } from "@/lib/utils"
 
 import {
   SentraSentimentDistribution,
@@ -69,10 +98,10 @@ const SUPPORTED_PLATFORMS = [
   { id: "twitter", name: "X (Twitter)", placeholder: "@username atau https://x.com/username" },
 ]
 
-const ENGINE_OPTIONS: { id: SentraEngine; label: string; desc: string }[] = [
-  { id: "hybrid", label: "Hybrid (SVM + LLM)", desc: "Cepat + verifikasi LLM pada komentar ambigu" },
-  { id: "indobert", label: "IndoBERT (Transformer)", desc: "Deep Learning Bahasa Indonesia (fine-tuned)" },
-  { id: "svm", label: "Local SVM (TF-IDF)", desc: "Ultra cepat lokal tanpa panggilan LLM klasifikasi" },
+const ENGINE_OPTIONS: { id: SentraEngine; label: string; short: string; desc: string }[] = [
+  { id: "hybrid", label: "Hybrid (SVM + LLM)", short: "Hybrid", desc: "Cepat + verifikasi LLM pada komentar ambigu" },
+  { id: "indobert", label: "IndoBERT (Transformer)", short: "IndoBERT", desc: "Deep Learning Bahasa Indonesia (fine-tuned)" },
+  { id: "svm", label: "Local SVM (TF-IDF)", short: "SVM", desc: "Ultra cepat lokal tanpa panggilan LLM klasifikasi" },
 ]
 
 const INDUSTRY_OPTIONS = [
@@ -90,6 +119,15 @@ const INDUSTRY_OPTIONS = [
   "Other",
 ]
 
+const SIDEBAR_ITEMS = [
+  { id: "dashboard", label: "Overview", icon: LayoutDashboard, desc: "Ringkasan sentimen dan krisis aktif brand Anda." },
+  { id: "spike", label: "Spike Monitor", icon: TrendingUp, desc: "Pemantauan lonjakan sentimen negatif antar sesi dan eskalasi klaster isu." },
+  { id: "sentiment", label: "Sentiment Trends", icon: MessageCircle, desc: "Tren historis, perbandingan platform, dan penelusuran komentar nyata." },
+  { id: "history", label: "Alert History", icon: History, desc: "Status resolusi krisis, log alert otomatis, dan audit penarikan data." },
+  { id: "reports", label: "Crisis Reports", icon: FileText, desc: "Ringkasan eksekutif AI, draf tanggapan resmi, dan strategi PR." },
+  { id: "settings", label: "Settings", icon: Settings, desc: "Engine klasifikasi, notifikasi krisis otomatis, dan profil brand." },
+]
+
 export default function Dashboard() {
   const router = useRouter()
   const [activeTab, setActiveTab] = useState("dashboard")
@@ -97,6 +135,9 @@ export default function Dashboard() {
   const [selectedEngine, setSelectedEngine] = useState<SentraEngine>("hybrid")
   const [commentLimit, setCommentLimit] = useState<number>(12)
   const [autoRefreshMin, setAutoRefreshMin] = useState<number>(0)
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const userMenuRef = useRef<HTMLDivElement>(null)
 
   // Main API state
   const [data, setData] = useState<SentraApiResponse | null>(null)
@@ -161,6 +202,16 @@ export default function Dashboard() {
   const [igCsrfInput, setIgCsrfInput] = useState("")
   const [savingIg, setSavingIg] = useState(false)
   const [igSaveMsg, setIgSaveMsg] = useState<string | null>(null)
+
+  // Close user menu on outside click
+  useEffect(() => {
+    if (!userMenuOpen) return
+    const onClick = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) setUserMenuOpen(false)
+    }
+    document.addEventListener("mousedown", onClick)
+    return () => document.removeEventListener("mousedown", onClick)
+  }, [userMenuOpen])
 
   const fetchHistoryAndAlerts = useCallback(async (brandName: string) => {
     try {
@@ -417,9 +468,7 @@ export default function Dashboard() {
       if (response.ok) {
         const result = await response.json()
         setPrRecommendation(result.pr_recommendation || generateFallbackPr())
-        setPrSource(
-          result.source === "llm" ? `AI (${result.model || "LLM"})` : "Rule-based Fallback"
-        )
+        setPrSource(result.source === "llm" ? `AI (${result.model || "LLM"})` : "Rule-based Fallback")
       } else {
         setPrRecommendation(generateFallbackPr())
         setPrSource("Fallback")
@@ -475,44 +524,30 @@ export default function Dashboard() {
     router.push("/")
   }
 
-  const sidebarItems = [
-    { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-    { id: "spike", label: "Spike Monitor", icon: TrendingUp },
-    { id: "sentiment", label: "Sentiment Trends", icon: MessageCircle },
-    { id: "history", label: "Alert History", icon: History },
-    { id: "reports", label: "Crisis Reports", icon: AlertTriangle },
-    { id: "settings", label: "Settings", icon: Settings },
-  ]
-
-  const getPlatformIcon = (platform: string): string => {
-    const icons: Record<string, string> = {
-      twitter: "𝕏",
-      instagram: "📷",
-      tiktok: "🎵",
-      google: "⭐",
-      shopee: "🛒",
-      tokopedia: "🛍️",
-      youtube: "▶️",
-      website: "🌐",
-    }
-    return icons[platform.toLowerCase()] || "📱"
+  const goToTab = (id: string) => {
+    setActiveTab(id)
+    setMobileNavOpen(false)
+    setUserMenuOpen(false)
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" })
   }
 
-  const getSentimentBadge = (sentiment: string) => {
-    if (sentiment === "Positive") return "bg-emerald-100 text-emerald-700"
-    if (sentiment === "Negative") return "bg-red-100 text-red-700"
-    return "bg-slate-100 text-slate-700"
-  }
-
+  /* ---------------------------------------------------------------- */
+  /* Initial loading screen                                           */
+  /* ---------------------------------------------------------------- */
   if (loading && !data) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <Loader2 className="h-12 w-12 text-[#B10100] animate-spin mx-auto mb-4" />
-          <p className="text-gray-600">
-            Menganalisis sentimen nyata ({selectedEngine.toUpperCase()}) dari{" "}
-            {brandData?.platforms.length || 0} platform...
-          </p>
+      <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 px-6">
+        <div className="relative">
+          <span className="absolute inset-0 animate-ping rounded-2xl bg-brand-600/20" />
+          <SentraLogo withTag={false} className="relative [&>span:first-child]:h-12 [&>span:first-child]:w-12 [&>span:first-child]:rounded-2xl [&>span:last-child]:hidden" />
+        </div>
+        <h2 className="mt-8 text-lg font-semibold text-slate-900">Menganalisis sentimen nyata</h2>
+        <p className="mt-1 max-w-sm text-center text-sm text-slate-500">
+          Engine <span className="font-semibold text-slate-700">{selectedEngine.toUpperCase()}</span> sedang memproses
+          komentar dari {brandData?.platforms.length || 0} platform. Ini bisa memakan waktu hingga 1 menit.
+        </p>
+        <div className="mt-6 h-1 w-56 overflow-hidden rounded-full bg-slate-200">
+          <div className="h-full w-1/3 animate-[shimmer_1.4s_ease-in-out_infinite] rounded-full bg-brand-600 [transform:translateX(-100%)]" />
         </div>
       </div>
     )
@@ -521,11 +556,9 @@ export default function Dashboard() {
   const analyzedComments = data?.analyzed_comments || []
   const filteredComments = analyzedComments.filter((c) => {
     const matchSentiment =
-      commentSentimentFilter === "all" ||
-      c.sentiment.toLowerCase() === commentSentimentFilter.toLowerCase()
+      commentSentimentFilter === "all" || c.sentiment.toLowerCase() === commentSentimentFilter.toLowerCase()
     const matchPlatform =
-      commentPlatformFilter === "all" ||
-      c.platform.toLowerCase() === commentPlatformFilter.toLowerCase()
+      commentPlatformFilter === "all" || c.platform.toLowerCase() === commentPlatformFilter.toLowerCase()
     const matchSearch =
       !commentSearch.trim() ||
       c.text.toLowerCase().includes(commentSearch.toLowerCase()) ||
@@ -548,258 +581,331 @@ export default function Dashboard() {
 
   const latestRun = historyRuns.length >= 1 ? historyRuns[historyRuns.length - 1] : null
   const prevRun = historyRuns.length >= 2 ? historyRuns[historyRuns.length - 2] : null
-  const negativeDelta =
-    latestRun && prevRun ? latestRun.negative_pct - prevRun.negative_pct : null
+  const negativeDelta = latestRun && prevRun ? latestRun.negative_pct - prevRun.negative_pct : null
 
-  return (
-    <div className="min-h-screen flex flex-col bg-gray-50">
-      {/* Header */}
-      <header className="sticky top-0 z-50 bg-white border-b border-gray-200 px-6 py-3 flex items-center justify-between shadow-sm gap-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <h1 className="text-xl font-bold text-[#B10100] whitespace-nowrap">
-            SENTRA <span className="font-normal text-gray-800">by Roxvest</span>
-          </h1>
-          {brandData && (
-            <span className="bg-[#B10100]/10 text-[#B10100] px-3 py-1 rounded-full text-sm font-medium truncate">
-              {brandData.name}
-            </span>
-          )}
-        </div>
+  const activeItem = SIDEBAR_ITEMS.find((i) => i.id === activeTab) ?? SIDEBAR_ITEMS[0]
+  const engineLabel = ENGINE_OPTIONS.find((e) => e.id === (data?.meta?.engine || selectedEngine))?.short
+  const lastUpdated = data?.meta?.last_updated
+    ? new Date(data.meta.last_updated).toLocaleString("id-ID", {
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : null
 
-        <div className="flex items-center space-x-3">
-          {/* AI Engine Switcher */}
-          <div className="hidden lg:flex items-center gap-1.5 bg-gray-100 border border-gray-200 rounded-md px-2.5 py-1">
-            <Cpu className="h-3.5 w-3.5 text-[#B10100]" />
-            <select
-              aria-label="Sentiment Engine"
-              value={selectedEngine}
-              disabled={refreshing}
-              onChange={(e) => handleEngineChange(e.target.value as SentraEngine)}
-              className="bg-transparent text-xs font-medium text-gray-700 focus:outline-none cursor-pointer"
-            >
-              {ENGINE_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+  /* ---------------------------------------------------------------- */
+  /* Sidebar content (shared desktop / mobile drawer)                 */
+  /* ---------------------------------------------------------------- */
+  const sidebarContent = (
+    <div className="flex h-full flex-col">
+      <div className="flex h-16 items-center border-b border-slate-100 px-5">
+        <SentraLogo />
+      </div>
 
-          {/* Anti-Bot Comment Limit & Polite Real-Time Auto-Sync */}
-          <div className="hidden xl:flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-md px-2.5 py-1">
-            <span className="text-[11px] font-semibold text-emerald-800">Anti-Bot Limit:</span>
-            <select
-              aria-label="Comment Limit"
-              value={commentLimit}
-              disabled={refreshing}
-              onChange={(e) => {
-                const v = Number(e.target.value)
-                setCommentLimit(v)
-                localStorage.setItem("sentra_limit", String(v))
-              }}
-              className="bg-transparent text-xs font-semibold text-emerald-700 focus:outline-none cursor-pointer"
-            >
-              <option value={5}>5 komen</option>
-              <option value={10}>10 komen</option>
-              <option value={12}>12 komen (Aman)</option>
-              <option value={15}>15 komen</option>
-              <option value={20}>20 komen (Maks)</option>
-            </select>
-          </div>
-
-          <div className="hidden md:flex items-center gap-1.5 bg-gray-100 border border-gray-200 rounded-md px-2.5 py-1">
-            <span
-              className={`w-2 h-2 rounded-full ${
-                autoRefreshMin > 0 ? "bg-emerald-500 animate-pulse" : "bg-gray-400"
-              }`}
-            />
-            <select
-              aria-label="Real-Time Polling Interval"
-              value={autoRefreshMin}
-              disabled={refreshing}
-              onChange={(e) => setAutoRefreshMin(Number(e.target.value))}
-              className="bg-transparent text-xs font-medium text-gray-700 focus:outline-none cursor-pointer"
-            >
-              <option value={0}>Sync: Manual</option>
-              <option value={5}>Live: tiap 5 mnt</option>
-              <option value={10}>Live: tiap 10 mnt</option>
-              <option value={15}>Live: tiap 15 mnt</option>
-            </select>
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="border-gray-300 text-gray-700 hover:bg-gray-100"
-          >
-            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
-            {refreshing ? "Analyzing..." : "Refresh"}
-          </Button>
-          <button
-            onClick={() => setActiveTab("spike")}
-            title="Lihat Spike Monitor"
-            className="relative p-2 rounded-full hover:bg-gray-100"
-          >
-            <Bell className="h-5 w-5 text-gray-700" />
-            {data && data.summary.negative > 0 && (
-              <span className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full" />
-            )}
-          </button>
-          <div className="flex items-center space-x-2 cursor-pointer group relative">
-            <div className="w-8 h-8 rounded-full bg-[#B10100] flex items-center justify-center">
-              <User className="h-4 w-4 text-white" />
-            </div>
-            <span className="text-sm font-medium text-gray-800 hidden sm:inline">
-              {brandData?.name || "Admin"}
-            </span>
-            <ChevronDown className="h-3 w-3 text-gray-500" />
-            <div className="absolute top-full right-0 mt-2 w-48 bg-white border border-gray-200 rounded-lg shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all">
-              <button
-                onClick={() => setActiveTab("settings")}
-                className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 rounded-t-lg"
-              >
-                <Settings className="h-4 w-4" />
-                Brand & Alert Settings
-              </button>
-              <button
-                onClick={handleLogout}
-                className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 rounded-b-lg"
-              >
-                <LogOut className="h-4 w-4" />
-                Logout
-              </button>
-            </div>
+      {brandData && (
+        <div className="mx-3 mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+          <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-sm font-bold text-brand-600 shadow-sm ring-1 ring-slate-200">
+            {brandData.name.charAt(0).toUpperCase()}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-slate-900">{brandData.name}</p>
+            <p className="truncate text-xs text-slate-500">{brandData.industry || "Brand"}</p>
           </div>
         </div>
-      </header>
+      )}
 
-      {/* Mobile Tab Navigation */}
-      <div className="md:hidden bg-white border-b border-gray-200 px-4 py-2 flex gap-2 overflow-x-auto">
-        {sidebarItems.map((item) => {
+      <nav className="mt-5 flex-1 space-y-0.5 overflow-y-auto px-3">
+        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menu</p>
+        {SIDEBAR_ITEMS.map((item) => {
           const Icon = item.icon
+          const active = activeTab === item.id
           return (
             <button
               key={item.id}
-              onClick={() => setActiveTab(item.id)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap ${
-                activeTab === item.id ? "bg-[#B10100] text-white" : "bg-gray-100 text-gray-700"
-              }`}
+              onClick={() => goToTab(item.id)}
+              className={cn(
+                "group relative flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                active ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              )}
             >
-              <Icon className="h-3.5 w-3.5" />
+              {active && <span className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-brand-600" />}
+              <Icon className={cn("h-4 w-4", active ? "text-brand-600" : "text-slate-400 group-hover:text-slate-600")} />
               {item.label}
+              {item.id === "spike" && data && data.summary.negative > 0 && (
+                <span className="ml-auto rounded-full bg-red-100 px-1.5 py-0.5 text-[10px] font-semibold text-red-700 tabular">
+                  {data.summary.negative}
+                </span>
+              )}
             </button>
           )
         })}
+
+        {brandData && brandData.platforms.length > 0 && (
+          <div className="pt-6">
+            <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Platform terhubung
+            </p>
+            <div className="space-y-0.5">
+              {brandData.platforms.map((p) => (
+                <div key={p.platform} className="flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm text-slate-600">
+                  <PlatformIcon platform={p.platform} className="text-slate-400" />
+                  <span className="flex-1 truncate">{getPlatformMeta(p.platform).label}</span>
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </nav>
+
+      <div className="m-3 rounded-xl border border-slate-200 p-3.5">
+        <div className="flex items-center justify-between">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Engine aktif</span>
+          <Cpu className="h-3.5 w-3.5 text-slate-400" />
+        </div>
+        <p className="mt-1.5 text-sm font-semibold text-slate-900">{engineLabel}</p>
+        <p className="mt-0.5 text-xs text-slate-500">
+          <span className="font-semibold text-slate-700 tabular">{historyRuns.length}</span> sesi tersimpan
+        </p>
       </div>
+    </div>
+  )
 
-      <div className="flex flex-1">
-        {/* Sidebar */}
-        <aside className="w-64 bg-white border-r border-gray-200 p-4 hidden md:block">
-          <nav className="space-y-1">
-            {sidebarItems.map((item) => {
-              const Icon = item.icon
-              return (
-                <button
-                  key={item.id}
-                  onClick={() => setActiveTab(item.id)}
-                  className={`w-full flex items-center px-4 py-2.5 rounded-lg transition-colors ${
-                    activeTab === item.id
-                      ? "bg-[#B10100] text-white"
-                      : "hover:bg-gray-100 text-gray-700"
-                  }`}
+  return (
+    <div className="min-h-screen bg-slate-50">
+      {/* Desktop sidebar */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-slate-200 bg-white lg:block">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div className="absolute inset-0 bg-slate-950/40 backdrop-blur-sm" onClick={() => setMobileNavOpen(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 animate-in slide-in-from-left bg-white shadow-2xl duration-200">
+            <button
+              onClick={() => setMobileNavOpen(false)}
+              className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"
+              aria-label="Tutup menu"
+            >
+              <X className="h-5 w-5" />
+            </button>
+            {sidebarContent}
+          </aside>
+        </div>
+      )}
+
+      <div className="lg:pl-64">
+        {/* Top bar */}
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/80 backdrop-blur-xl">
+          <div className="flex h-16 items-center gap-3 px-4 sm:px-6">
+            <button
+              onClick={() => setMobileNavOpen(true)}
+              className="rounded-lg p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
+              aria-label="Buka menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+
+            <div className="hidden min-w-0 items-center gap-2 text-sm sm:flex">
+              <span className="truncate text-slate-500">{brandData?.name}</span>
+              <span className="text-slate-300">/</span>
+              <span className="truncate font-medium text-slate-900">{activeItem.label}</span>
+            </div>
+
+            <div className="ml-auto flex items-center gap-2">
+              {/* Engine */}
+              <div className="relative hidden lg:block">
+                <Cpu className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-brand-600" />
+                <select
+                  aria-label="Sentiment Engine"
+                  value={selectedEngine}
+                  disabled={refreshing}
+                  onChange={(e) => handleEngineChange(e.target.value as SentraEngine)}
+                  className="select-base pl-8 text-xs"
                 >
-                  <Icon className="h-4 w-4 mr-3" />
-                  {item.label}
-                </button>
-              )
-            })}
-          </nav>
+                  {ENGINE_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          {/* Connected Platforms */}
-          {brandData && brandData.platforms.length > 0 && (
-            <div className="mt-8 pt-4 border-t border-gray-200">
-              <p className="text-xs text-gray-500 uppercase tracking-wide mb-3 font-medium">
-                Platform Terhubung
-              </p>
-              <div className="space-y-2">
-                {brandData.platforms.map((p) => (
-                  <div key={p.platform} className="flex items-center gap-2 text-sm text-gray-600">
-                    <span className="w-2 h-2 bg-green-500 rounded-full" />
-                    <span>{getPlatformIcon(p.platform)}</span>
-                    {p.platform.charAt(0).toUpperCase() + p.platform.slice(1)}
+              {/* Comment limit */}
+              <div className="relative hidden xl:block">
+                <ShieldAlert className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-emerald-600" />
+                <select
+                  aria-label="Comment Limit"
+                  title="Batas komentar per platform (anti-bot)"
+                  value={commentLimit}
+                  disabled={refreshing}
+                  onChange={(e) => {
+                    const v = Number(e.target.value)
+                    setCommentLimit(v)
+                    localStorage.setItem("sentra_limit", String(v))
+                  }}
+                  className="select-base pl-8 text-xs"
+                >
+                  <option value={5}>5 komen</option>
+                  <option value={10}>10 komen</option>
+                  <option value={12}>12 komen (Aman)</option>
+                  <option value={15}>15 komen</option>
+                  <option value={20}>20 komen (Maks)</option>
+                </select>
+              </div>
+
+              {/* Sync interval */}
+              <div className="relative hidden md:block">
+                <span
+                  className={cn(
+                    "pointer-events-none absolute left-3 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full",
+                    autoRefreshMin > 0 ? "animate-pulse bg-emerald-500" : "bg-slate-300"
+                  )}
+                />
+                <select
+                  aria-label="Real-Time Polling Interval"
+                  value={autoRefreshMin}
+                  disabled={refreshing}
+                  onChange={(e) => setAutoRefreshMin(Number(e.target.value))}
+                  className="select-base pl-7 text-xs"
+                >
+                  <option value={0}>Sync manual</option>
+                  <option value={5}>Live · 5 mnt</option>
+                  <option value={10}>Live · 10 mnt</option>
+                  <option value={15}>Live · 15 mnt</option>
+                </select>
+              </div>
+
+              <Button
+                size="sm"
+                onClick={handleRefresh}
+                disabled={refreshing}
+                className="h-9 rounded-lg bg-slate-900 px-3 text-xs text-white hover:bg-slate-800"
+              >
+                <RefreshCw className={cn(refreshing && "animate-spin")} />
+                <span className="hidden sm:inline">{refreshing ? "Menganalisis..." : "Refresh"}</span>
+              </Button>
+
+              <button
+                onClick={() => goToTab("spike")}
+                title="Lihat Spike Monitor"
+                className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-slate-600 transition-colors hover:bg-slate-100"
+              >
+                <Bell className="h-[18px] w-[18px]" />
+                {data && data.summary.negative > 0 && (
+                  <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-brand-600 ring-2 ring-white" />
+                )}
+              </button>
+
+              <div className="relative" ref={userMenuRef}>
+                <button
+                  onClick={() => setUserMenuOpen((v) => !v)}
+                  className="flex items-center gap-2 rounded-lg py-1 pl-1 pr-2 transition-colors hover:bg-slate-100"
+                >
+                  <span className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-gradient-to-br from-brand-500 to-brand-700 text-xs font-semibold text-white">
+                    {(brandData?.name || "A").charAt(0).toUpperCase()}
+                  </span>
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+                {userMenuOpen && (
+                  <div className="absolute right-0 top-full z-50 mt-2 w-56 animate-in fade-in-0 zoom-in-95 overflow-hidden rounded-xl border border-slate-200 bg-white p-1 shadow-lg">
+                    <div className="border-b border-slate-100 px-3 py-2.5">
+                      <p className="truncate text-sm font-semibold text-slate-900">{brandData?.name || "Admin"}</p>
+                      <p className="truncate text-xs text-slate-500">{brandData?.industry}</p>
+                    </div>
+                    <button
+                      onClick={() => goToTab("settings")}
+                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                    >
+                      <Settings className="h-4 w-4 text-slate-400" />
+                      Brand & alert settings
+                    </button>
+                    <button
+                      onClick={handleLogout}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-red-600 hover:bg-red-50"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      Logout
+                    </button>
                   </div>
-                ))}
+                )}
               </div>
             </div>
-          )}
-
-          {/* Active Engine & Persistence Indicator */}
-          <div className="mt-6 pt-4 border-t border-gray-200 text-xs text-gray-500 space-y-1">
-            <p className="font-medium text-gray-700">Engine Aktif:</p>
-            <p className="font-mono text-[#B10100] uppercase">
-              {data?.meta?.engine || selectedEngine}
-            </p>
-            <p className="pt-1">
-              Riwayat tersimpan: <strong className="text-gray-700">{historyRuns.length}</strong> sesi
-            </p>
           </div>
-        </aside>
-
-        {/* Main Content */}
-        <main className="flex-1 p-6 max-w-full overflow-x-hidden">
-          {settingsSavedMsg && (
-            <div className="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-700 text-sm">
-              {settingsSavedMsg}
+          {refreshing && (
+            <div className="h-0.5 w-full overflow-hidden bg-brand-100">
+              <div className="h-full w-1/3 animate-[shimmer_1.2s_ease-in-out_infinite] bg-brand-600 [transform:translateX(-100%)]" />
             </div>
+          )}
+        </header>
+
+        {/* Main content */}
+        <main className="mx-auto max-w-[1400px] px-4 py-6 sm:px-6 lg:py-8">
+          {settingsSavedMsg && (
+            <Notice tone="success" className="mb-5 flex items-center gap-2">
+              <Check className="h-4 w-4" /> {settingsSavedMsg}
+            </Notice>
           )}
 
           {error && (
-            <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700">
-              <p className="font-medium">Error loading data</p>
-              <p className="text-sm">{error}</p>
+            <div className="mb-6 flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 p-4 sm:flex-row sm:items-center">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-100 text-red-600">
+                <AlertTriangle className="h-4 w-4" />
+              </span>
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-red-800">Gagal memuat data</p>
+                <p className="text-sm text-red-700">{error}</p>
+              </div>
               <Button
                 variant="outline"
                 size="sm"
-                className="mt-2 text-red-700 border-red-300"
+                className="rounded-lg border-red-200 bg-white text-red-700 hover:bg-red-100"
                 onClick={handleRefresh}
               >
-                Try Again
+                <RefreshCw /> Coba lagi
               </Button>
             </div>
           )}
 
-          {/* TAB 1: DASHBOARD OVERVIEW */}
+          {/* ===================== TAB 1: OVERVIEW ===================== */}
           {activeTab === "dashboard" && data && (
-            <>
+            <div className="space-y-6">
+              <PageHeader
+                title={`Selamat datang, ${brandData?.name ?? "Brand"}`}
+                description={activeItem.desc}
+                actions={
+                  lastUpdated && (
+                    <span className="text-xs text-slate-500">
+                      Terakhir diperbarui <span className="font-medium text-slate-700">{lastUpdated}</span>
+                    </span>
+                  )
+                }
+              />
+
               {data.platform_status && data.platform_status.length > 0 && (
-                <div className="mb-6 flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-gray-500 mr-1">
-                    Sumber Data Nyata:
-                  </span>
-                  {data.platform_status.map((ps, idx) => {
-                    const badgeStyle =
-                      ps.status === "ok"
-                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                        : ps.status === "empty"
-                        ? "bg-amber-50 text-amber-700 border-amber-200"
-                        : "bg-red-50 text-red-700 border-red-200"
-                    return (
-                      <div
-                        key={`${ps.platform}-${idx}`}
-                        title={ps.message}
-                        className={`inline-flex items-center gap-1.5 text-xs px-3 py-1 rounded-full border ${badgeStyle}`}
-                      >
-                        <span>{getPlatformIcon(ps.platform)}</span>
-                        <span className="font-semibold capitalize">{ps.platform}</span>
-                        <span>• {ps.count} ulasan</span>
-                        {ps.status !== "ok" && <span className="opacity-80">({ps.status})</span>}
-                      </div>
-                    )
-                  })}
-                  <span className="ml-auto text-xs bg-slate-100 text-slate-700 border border-slate-200 px-2.5 py-1 rounded-full font-medium">
-                    Engine: {(data.meta.engine || selectedEngine).toUpperCase()}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mr-1 text-xs font-medium text-slate-500">Sumber data:</span>
+                  {data.platform_status.map((ps, idx) => (
+                    <span
+                      key={`${ps.platform}-${idx}`}
+                      title={ps.message}
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-full py-1 pl-2 pr-2.5 text-xs font-medium ring-1 ring-inset",
+                        statusPill(ps.status)
+                      )}
+                    >
+                      <PlatformIcon platform={ps.platform} size="xs" />
+                      <span className="capitalize">{getPlatformMeta(ps.platform).label}</span>
+                      <span className="opacity-60">·</span>
+                      <span className="tabular">{ps.count}</span>
+                      {ps.status !== "ok" && <span className="opacity-70">({ps.status})</span>}
+                    </span>
+                  ))}
+                  <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-white px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200">
+                    <Cpu className="h-3 w-3" />
+                    {(data.meta.engine || selectedEngine).toUpperCase()}
                   </span>
                 </div>
               )}
@@ -812,558 +918,499 @@ export default function Dashboard() {
                 platformBreakdown={data.platform_breakdown}
               />
 
-              <div className="mb-6">
-                <SentraAiSummary
-                  aiSummary={data.ai_summary}
-                  onGetPrRecommendation={handleGetPrRecommendation}
+              <SentraAiSummary aiSummary={data.ai_summary} onGetPrRecommendation={handleGetPrRecommendation} />
+
+              <SentraCrisisHistory items={data.crisis_history} onUpdateCrisis={handleUpdateCrisis} />
+            </div>
+          )}
+
+          {/* ===================== TAB 2: SPIKE MONITOR ===================== */}
+          {activeTab === "spike" && data && (
+            <div className="space-y-6">
+              <PageHeader title="Spike Monitor" description={activeItem.desc} />
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                <StatCard
+                  label="Status kewaspadaan"
+                  icon={Gauge}
+                  tone={data.meta.alert_level === "Low" ? "emerald" : data.meta.alert_level === "Medium" ? "amber" : "red"}
+                  value={
+                    <span
+                      className={cn(
+                        data.meta.alert_level === "Low"
+                          ? "text-emerald-600"
+                          : data.meta.alert_level === "Medium"
+                          ? "text-amber-600"
+                          : "text-red-600"
+                      )}
+                    >
+                      {data.meta.alert_level}
+                    </span>
+                  }
+                  hint={
+                    <span className="flex flex-wrap items-center gap-2">
+                      Negatif {Math.round(data.summary.negative_ratio * 100)}%
+                      {negativeDelta !== null && (
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold",
+                            negativeDelta > 0
+                              ? "bg-red-50 text-red-700"
+                              : negativeDelta < 0
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-slate-100 text-slate-600"
+                          )}
+                        >
+                          {negativeDelta > 0 ? (
+                            <ArrowUpRight className="h-3 w-3" />
+                          ) : negativeDelta < 0 ? (
+                            <ArrowDownRight className="h-3 w-3" />
+                          ) : null}
+                          {negativeDelta > 0 ? `+${negativeDelta}` : negativeDelta}% vs sesi lalu
+                        </span>
+                      )}
+                    </span>
+                  }
+                />
+                <StatCard
+                  label="Total komplain aktif"
+                  icon={MessagesSquare}
+                  tone="brand"
+                  value={data.summary.negative}
+                  hint={`Dari ${data.summary.total_comments} komentar nyata yang dianalisis`}
+                />
+                <StatCard
+                  label="Alerting otomatis"
+                  icon={BellRing}
+                  tone={alertConfig.enabled ? "emerald" : "slate"}
+                  value={alertConfig.enabled ? "Aktif" : "Nonaktif"}
+                  hint={
+                    <span>
+                      Ambang ≥ {alertConfig.negative_threshold_pct}% negatif ·{" "}
+                      <button onClick={() => goToTab("settings")} className="font-medium text-brand-600 hover:underline">
+                        Atur
+                      </button>
+                    </span>
+                  }
                 />
               </div>
 
-              <SentraCrisisHistory
-                items={data.crisis_history}
-                onUpdateCrisis={handleUpdateCrisis}
-              />
-            </>
-          )}
-
-          {/* TAB 2: SPIKE MONITOR */}
-          {activeTab === "spike" && data && (
-            <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900">Spike Monitor</h2>
-                <p className="text-sm text-gray-500">
-                  Pemantauan lonjakan sentimen negatif antar sesi tersimpan dan eskalasi klaster isu.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <Card className="bg-white border border-gray-200">
-                  <CardContent className="p-5">
-                    <p className="text-xs font-semibold uppercase text-gray-500">Status Kewaspadaan</p>
-                    <p className="text-3xl font-bold text-[#B10100] mt-1">{data.meta.alert_level}</p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      Negatif: {Math.round(data.summary.negative_ratio * 100)}%
-                      {negativeDelta !== null && (
-                        <span
-                          className={`ml-2 font-semibold ${
-                            negativeDelta > 0
-                              ? "text-red-600"
-                              : negativeDelta < 0
-                              ? "text-emerald-600"
-                              : "text-gray-500"
-                          }`}
-                        >
-                          ({negativeDelta > 0 ? `+${negativeDelta}%` : `${negativeDelta}%`} vs sesi lalu)
-                        </span>
-                      )}
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card className="bg-white border border-gray-200">
-                  <CardContent className="p-5">
-                    <p className="text-xs font-semibold uppercase text-gray-500">Total Komplain Aktif</p>
-                    <p className="text-3xl font-bold text-gray-900 mt-1">{data.summary.negative}</p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      Dari {data.summary.total_comments} komentar nyata yang dianalisis
-                    </p>
-                  </CardContent>
-                </Card>
-                <Card className="bg-white border border-gray-200">
-                  <CardContent className="p-5">
-                    <p className="text-xs font-semibold uppercase text-gray-500">Alerting Otomatis</p>
-                    <p className="text-2xl font-bold text-gray-900 mt-1">
-                      {alertConfig.enabled ? "Aktif" : "Nonaktif"}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      Ambang: ≥ {alertConfig.negative_threshold_pct}% negatif •{" "}
-                      <button
-                        onClick={() => setActiveTab("settings")}
-                        className="text-[#B10100] hover:underline font-medium"
-                      >
-                        Atur
-                      </button>
-                    </p>
-                  </CardContent>
-                </Card>
-              </div>
-
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                    Konsentrasi Isu Negatif per Kategori
-                  </h3>
-                  {data.crisis_history.length > 0 ? (
-                    <div className="space-y-4">
-                      {data.crisis_history.map((item) => {
-                        const pct = Math.round(
-                          (item.mentions / Math.max(data.summary.negative, 1)) * 100
-                        )
-                        return (
-                          <div key={item.id}>
-                            <div className="flex justify-between text-sm mb-1">
-                              <span className="font-medium text-gray-800">{item.issue}</span>
-                              <span className="text-gray-500">
-                                {item.mentions} mentions ({pct}%) • {item.severity} • {item.status}
+              <Panel
+                title="Konsentrasi isu negatif per kategori"
+                description="Proporsi mention negatif untuk setiap klaster isu yang terdeteksi."
+                icon={BarChart3}
+              >
+                {data.crisis_history.length > 0 ? (
+                  <div className="space-y-5">
+                    {data.crisis_history.map((item) => {
+                      const pct = Math.round((item.mentions / Math.max(data.summary.negative, 1)) * 100)
+                      return (
+                        <div key={item.id}>
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span className="font-medium text-slate-800">{item.issue}</span>
+                            <div className="flex items-center gap-2 text-xs text-slate-500">
+                              <span className="tabular">
+                                {item.mentions} mentions · {pct}%
                               </span>
-                            </div>
-                            <div className="w-full bg-gray-100 rounded-full h-2.5 overflow-hidden">
-                              <div
-                                className={`h-2.5 rounded-full ${
-                                  item.severity === "High"
-                                    ? "bg-red-600"
-                                    : item.severity === "Medium"
-                                    ? "bg-amber-500"
-                                    : "bg-slate-400"
-                                }`}
-                                style={{ width: `${Math.max(Math.min(pct, 100), 6)}%` }}
-                              />
+                              <Pill className={severityPill(item.severity)}>{item.severity}</Pill>
+                              <Pill className={statusPill(item.status)}>{item.status}</Pill>
                             </div>
                           </div>
-                        )
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 py-6 text-center">
-                      Belum ada lonjakan isu negatif yang terdeteksi.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
+                          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                            <div
+                              className={cn(
+                                "h-2 rounded-full transition-all",
+                                item.severity === "High"
+                                  ? "bg-gradient-to-r from-red-500 to-red-600"
+                                  : item.severity === "Medium"
+                                  ? "bg-gradient-to-r from-amber-400 to-amber-500"
+                                  : "bg-slate-400"
+                              )}
+                              style={{ width: `${Math.max(Math.min(pct, 100), 6)}%` }}
+                            />
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <EmptyState
+                    icon={Activity}
+                    title="Belum ada lonjakan isu negatif"
+                    description="SENTRA akan menampilkan klaster isu di sini saat terdeteksi."
+                  />
+                )}
+              </Panel>
 
               <SentraActiveCrisisFeed items={data.active_crisis_feed} />
             </div>
           )}
 
-          {/* TAB 3: SENTIMENT TRENDS (REAL TIME-SERIES + COMMENTS EXPLORER) */}
+          {/* ===================== TAB 3: SENTIMENT TRENDS ===================== */}
           {activeTab === "sentiment" && data && (
             <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900">
-                  Sentiment Trends & Comments Explorer
-                </h2>
-                <p className="text-sm text-gray-500">
-                  Grafik tren historis tersimpan di SQLite, perbandingan platform, dan penelusuran komentar nyata.
-                </p>
-              </div>
+              <PageHeader title="Sentiment Trends" description={activeItem.desc} />
 
-              {/* Persisted Time-Series Chart */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6">
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <h3 className="text-lg font-semibold text-gray-900">
-                        Tren Sentimen Historis ({historyRuns.length} Sesi Tersimpan)
-                      </h3>
-                      <p className="text-xs text-gray-500">
-                        Setiap klik Refresh atau ganti engine otomatis dicatat di SQLite untuk memantau pergeseran opini.
-                      </p>
-                    </div>
-                  </div>
-                  {trendChartData.length > 0 ? (
-                    <div className="h-64 w-full">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={trendChartData}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-                          <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                          <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 11 }} />
-                          <Tooltip />
-                          <Legend />
-                          <Area
-                            type="monotone"
-                            dataKey="Positive"
-                            stroke="#16a34a"
-                            fill="#bbf7d0"
-                            fillOpacity={0.5}
-                          />
-                          <Area
-                            type="monotone"
-                            dataKey="Neutral"
-                            stroke="#64748b"
-                            fill="#e2e8f0"
-                            fillOpacity={0.4}
-                          />
-                          <Area
-                            type="monotone"
-                            dataKey="Negative"
-                            stroke="#dc2626"
-                            fill="#fecaca"
-                            fillOpacity={0.5}
-                          />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 text-center py-8">
-                      Belum ada histori sesi tersimpan. Klik Refresh untuk mulai merekam tren.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* Per-Platform Comparison Bars */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                    Perbandingan Sentimen per Platform
-                  </h3>
-                  {data.platform_breakdown && Object.keys(data.platform_breakdown).length > 0 ? (
-                    <div className="space-y-5">
-                      {Object.entries(data.platform_breakdown).map(([plat, stats]) => {
-                        const posW = Math.round(stats.positive_ratio * 100)
-                        const neuW = Math.round(stats.neutral_ratio * 100)
-                        const negW = Math.round(stats.negative_ratio * 100)
-                        return (
-                          <div key={plat}>
-                            <div className="flex justify-between items-center text-sm mb-1.5">
-                              <span className="font-semibold text-gray-800 capitalize flex items-center gap-2">
-                                <span>{getPlatformIcon(plat)}</span> {plat}
-                              </span>
-                              <span className="text-xs text-gray-500">
-                                {stats.total_comments} komentar • Pos {posW}% | Neu {neuW}% | Neg{" "}
-                                {negW}%
-                              </span>
-                            </div>
-                            <div className="w-full h-3.5 bg-gray-100 rounded-full overflow-hidden flex">
-                              {posW > 0 && (
-                                <div
-                                  className="bg-emerald-500 h-full"
-                                  style={{ width: `${posW}%` }}
-                                  title={`Positive: ${stats.positive}`}
-                                />
-                              )}
-                              {neuW > 0 && (
-                                <div
-                                  className="bg-slate-400 h-full"
-                                  style={{ width: `${neuW}%` }}
-                                  title={`Neutral: ${stats.neutral}`}
-                                />
-                              )}
-                              {negW > 0 && (
-                                <div
-                                  className="bg-red-500 h-full"
-                                  style={{ width: `${negW}%` }}
-                                  title={`Negative: ${stats.negative}`}
-                                />
-                              )}
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 text-center py-4">
-                      Belum ada data perbandingan platform.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
-
-              {/* All Real Analyzed Comments Explorer */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6">
-                  <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                    <h3 className="text-lg font-semibold text-gray-900">
-                      Explorer Komentar Nyata ({filteredComments.length})
-                    </h3>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <div className="relative">
-                        <Search className="h-4 w-4 text-gray-400 absolute left-3 top-2.5" />
-                        <Input
-                          placeholder="Cari kata atau username..."
-                          value={commentSearch}
-                          onChange={(e) => setCommentSearch(e.target.value)}
-                          className="pl-9 h-9 w-56 text-sm"
+              <Panel
+                title={`Tren sentimen historis`}
+                description={`${historyRuns.length} sesi tersimpan di SQLite · setiap Refresh atau ganti engine otomatis dicatat.`}
+                icon={Activity}
+              >
+                {trendChartData.length > 0 ? (
+                  <div className="h-72 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={trendChartData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="gPos" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#10b981" stopOpacity={0.25} />
+                            <stop offset="100%" stopColor="#10b981" stopOpacity={0} />
+                          </linearGradient>
+                          <linearGradient id="gNeu" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#94a3b8" stopOpacity={0.2} />
+                            <stop offset="100%" stopColor="#94a3b8" stopOpacity={0} />
+                          </linearGradient>
+                          <linearGradient id="gNeg" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="#dc2626" stopOpacity={0.25} />
+                            <stop offset="100%" stopColor="#dc2626" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
+                        <XAxis
+                          dataKey="name"
+                          tick={{ fontSize: 11, fill: "#64748b" }}
+                          axisLine={false}
+                          tickLine={false}
                         />
-                      </div>
-                      <select
-                        value={commentSentimentFilter}
-                        onChange={(e) => setCommentSentimentFilter(e.target.value)}
-                        className="bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 text-sm text-gray-700"
-                      >
-                        <option value="all">Semua Sentimen</option>
-                        <option value="positive">Positive</option>
-                        <option value="neutral">Neutral</option>
-                        <option value="negative">Negative</option>
-                      </select>
-                      <select
-                        value={commentPlatformFilter}
-                        onChange={(e) => setCommentPlatformFilter(e.target.value)}
-                        className="bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 text-sm text-gray-700"
-                      >
-                        <option value="all">Semua Platform</option>
-                        {data.meta.platforms.map((p) => (
-                          <option key={p} value={p.toLowerCase()}>
-                            {p.charAt(0).toUpperCase() + p.slice(1)}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                        <YAxis
+                          unit="%"
+                          domain={[0, 100]}
+                          tick={{ fontSize: 11, fill: "#64748b" }}
+                          axisLine={false}
+                          tickLine={false}
+                        />
+                        <Tooltip
+                          contentStyle={{
+                            borderRadius: 12,
+                            border: "1px solid #e2e8f0",
+                            boxShadow: "0 10px 30px -10px rgba(15,23,42,0.2)",
+                            fontSize: 12,
+                          }}
+                        />
+                        <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                        <Area type="monotone" dataKey="Positive" stroke="#10b981" strokeWidth={2} fill="url(#gPos)" />
+                        <Area type="monotone" dataKey="Neutral" stroke="#94a3b8" strokeWidth={2} fill="url(#gNeu)" />
+                        <Area type="monotone" dataKey="Negative" stroke="#dc2626" strokeWidth={2} fill="url(#gNeg)" />
+                      </AreaChart>
+                    </ResponsiveContainer>
                   </div>
+                ) : (
+                  <EmptyState
+                    icon={Activity}
+                    title="Belum ada histori sesi"
+                    description="Klik Refresh untuk mulai merekam tren sentimen dari waktu ke waktu."
+                  />
+                )}
+              </Panel>
 
-                  <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
-                    {filteredComments.length > 0 ? (
-                      filteredComments.map((c) => (
-                        <div
-                          key={c.id}
-                          className="p-3.5 rounded-lg border border-gray-100 hover:bg-gray-50 transition-colors"
-                        >
-                          <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-2 text-xs text-gray-500">
-                              <span>{getPlatformIcon(c.platform)}</span>
-                              <span className="font-semibold text-gray-800">{c.user}</span>
-                              <span>•</span>
-                              <span>{c.platform}</span>
-                              <span>•</span>
+              <Panel title="Perbandingan sentimen per platform" icon={BarChart3}>
+                {data.platform_breakdown && Object.keys(data.platform_breakdown).length > 0 ? (
+                  <div className="space-y-5">
+                    {Object.entries(data.platform_breakdown).map(([plat, stats]) => {
+                      const posW = Math.round(stats.positive_ratio * 100)
+                      const neuW = Math.round(stats.neutral_ratio * 100)
+                      const negW = Math.round(stats.negative_ratio * 100)
+                      return (
+                        <div key={plat}>
+                          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
+                            <span className="flex items-center gap-2 font-medium text-slate-800">
+                              <PlatformIcon platform={plat} badge size="xs" />
+                              {getPlatformMeta(plat).label}
+                              <span className="text-xs font-normal text-slate-400 tabular">
+                                {stats.total_comments} komentar
+                              </span>
+                            </span>
+                            <span className="flex items-center gap-3 text-xs text-slate-500 tabular">
+                              <span className="flex items-center gap-1">
+                                <span className="h-2 w-2 rounded-full bg-emerald-500" /> {posW}%
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <span className="h-2 w-2 rounded-full bg-slate-400" /> {neuW}%
+                              </span>
+                              <span className="flex items-center gap-1">
+                                <span className="h-2 w-2 rounded-full bg-red-500" /> {negW}%
+                              </span>
+                            </span>
+                          </div>
+                          <div className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full bg-slate-100">
+                            {posW > 0 && (
+                              <div className="h-full bg-emerald-500" style={{ width: `${posW}%` }} title={`Positive: ${stats.positive}`} />
+                            )}
+                            {neuW > 0 && (
+                              <div className="h-full bg-slate-400" style={{ width: `${neuW}%` }} title={`Neutral: ${stats.neutral}`} />
+                            )}
+                            {negW > 0 && (
+                              <div className="h-full bg-red-500" style={{ width: `${negW}%` }} title={`Negative: ${stats.negative}`} />
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                ) : (
+                  <EmptyState icon={BarChart3} title="Belum ada data perbandingan platform" />
+                )}
+              </Panel>
+
+              <Panel
+                title={
+                  <span className="flex items-center gap-2">
+                    Explorer komentar
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 tabular">
+                      {filteredComments.length}
+                    </span>
+                  </span>
+                }
+                icon={MessagesSquare}
+                actions={
+                  <>
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                      <Input
+                        placeholder="Cari kata atau username..."
+                        value={commentSearch}
+                        onChange={(e) => setCommentSearch(e.target.value)}
+                        className="h-9 w-full rounded-lg pl-8 text-sm sm:w-56"
+                      />
+                    </div>
+                    <select
+                      value={commentSentimentFilter}
+                      onChange={(e) => setCommentSentimentFilter(e.target.value)}
+                      className="select-base"
+                    >
+                      <option value="all">Semua sentimen</option>
+                      <option value="positive">Positive</option>
+                      <option value="neutral">Neutral</option>
+                      <option value="negative">Negative</option>
+                    </select>
+                    <select
+                      value={commentPlatformFilter}
+                      onChange={(e) => setCommentPlatformFilter(e.target.value)}
+                      className="select-base"
+                    >
+                      <option value="all">Semua platform</option>
+                      {data.meta.platforms.map((p) => (
+                        <option key={p} value={p.toLowerCase()}>
+                          {getPlatformMeta(p).label}
+                        </option>
+                      ))}
+                    </select>
+                  </>
+                }
+                bodyClassName="p-0"
+              >
+                <div className="scrollbar-thin max-h-[520px] divide-y divide-slate-100 overflow-y-auto">
+                  {filteredComments.length > 0 ? (
+                    filteredComments.map((c) => (
+                      <div key={c.id} className="flex gap-3 px-5 py-4 transition-colors hover:bg-slate-50/70 sm:px-6">
+                        <PlatformIcon platform={c.platform} badge size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex min-w-0 items-center gap-1.5 text-xs text-slate-500">
+                              <span className="truncate font-semibold text-slate-800">{c.user}</span>
+                              <span className="text-slate-300">·</span>
                               <span>{c.relative_time}</span>
                             </div>
                             <div className="flex items-center gap-2">
-                              <span
-                                className={`text-xs px-2 py-0.5 rounded-full font-medium ${getSentimentBadge(
-                                  c.sentiment
-                                )}`}
-                              >
-                                {c.sentiment} ({c.confidence})
-                              </span>
+                              <Pill className={sentimentPill(c.sentiment)} dot>
+                                {c.sentiment}
+                                <span className="font-normal opacity-70">{c.confidence}</span>
+                              </Pill>
                               {c.source_url && c.source_url !== "#" && (
                                 <a
                                   href={c.source_url}
                                   target="_blank"
                                   rel="noopener noreferrer"
-                                  className="text-xs text-[#B10100] hover:underline inline-flex items-center gap-0.5"
+                                  className="inline-flex items-center gap-0.5 text-xs font-medium text-slate-500 hover:text-brand-600"
+                                  title="Buka sumber"
                                 >
-                                  Sumber <ExternalLink className="h-3 w-3" />
+                                  <ExternalLink className="h-3.5 w-3.5" />
                                 </a>
                               )}
                             </div>
                           </div>
-                          <p className="text-sm text-gray-700">{c.text}</p>
+                          <p className="mt-1.5 text-sm leading-relaxed text-slate-700">{c.text}</p>
                         </div>
-                      ))
-                    ) : (
-                      <p className="text-sm text-gray-500 text-center py-8">
-                        Tidak ada komentar yang cocok dengan filter.
-                      </p>
-                    )}
-                  </div>
-                </CardContent>
-              </Card>
+                      </div>
+                    ))
+                  ) : (
+                    <EmptyState icon={Search} title="Tidak ada komentar yang cocok" description="Coba ubah kata kunci atau filter." />
+                  )}
+                </div>
+              </Panel>
             </div>
           )}
 
-          {/* TAB 4: ALERT HISTORY, CRISIS RESOLUTION & SCRAPING AUDIT */}
+          {/* ===================== TAB 4: ALERT HISTORY ===================== */}
           {activeTab === "history" && data && (
             <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900">
-                  Alert History & Persistence Log
-                </h2>
-                <p className="text-sm text-gray-500">
-                  Kelola status resolusi krisis (tersimpan di SQLite), lihat log alert otomatis, dan audit scraping.
-                </p>
-              </div>
+              <PageHeader title="Alert History" description={activeItem.desc} />
 
-              <SentraCrisisHistory
-                items={data.crisis_history}
-                onUpdateCrisis={handleUpdateCrisis}
-              />
+              <SentraCrisisHistory items={data.crisis_history} onUpdateCrisis={handleUpdateCrisis} />
 
-              {/* Alert Dispatch History */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6">
-                  <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                    Riwayat Pengiriman Notifikasi Alert ({alertLogs.length})
-                  </h3>
-                  {alertLogs.length > 0 ? (
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="text-left text-gray-500 border-b border-gray-200">
-                            <th className="pb-2 font-medium">Waktu</th>
-                            <th className="pb-2 font-medium">Level</th>
-                            <th className="pb-2 font-medium">Negatif</th>
-                            <th className="pb-2 font-medium">Channel</th>
-                            <th className="pb-2 font-medium">Status</th>
-                            <th className="pb-2 font-medium">Keterangan</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {alertLogs.map((log) => (
-                            <tr key={log.id} className="border-b border-gray-100">
-                              <td className="py-2 text-xs text-gray-500">
-                                {new Date(log.created_at).toLocaleString("id-ID")}
-                              </td>
-                              <td className="py-2 font-medium text-gray-800">{log.alert_level}</td>
-                              <td className="py-2 text-red-600 font-medium">{log.negative_pct}%</td>
-                              <td className="py-2 capitalize text-gray-700">{log.channel}</td>
-                              <td className="py-2">
-                                <span
-                                  className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                                    log.status === "sent"
-                                      ? "bg-emerald-100 text-emerald-700"
-                                      : log.status === "failed"
-                                      ? "bg-red-100 text-red-700"
-                                      : "bg-slate-100 text-slate-700"
-                                  }`}
-                                >
-                                  {log.status}
-                                </span>
-                              </td>
-                              <td className="py-2 text-xs text-gray-600">{log.message}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  ) : (
-                    <p className="text-sm text-gray-500 py-4 text-center">
-                      Belum ada alert terkirim. Aktifkan notifikasi Webhook/Email di menu Settings.
-                    </p>
-                  )}
-                </CardContent>
-              </Card>
+              <Panel
+                title="Riwayat pengiriman notifikasi"
+                description={`${alertLogs.length} notifikasi tercatat`}
+                icon={BellRing}
+                bodyClassName="p-0"
+              >
+                {alertLogs.length > 0 ? (
+                  <DataTable head={["Waktu", "Level", "Negatif", "Channel", "Status", "Keterangan"]}>
+                    {alertLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap text-xs text-slate-500 tabular">
+                          {new Date(log.created_at).toLocaleString("id-ID")}
+                        </td>
+                        <td className="font-medium text-slate-800">{log.alert_level}</td>
+                        <td className="font-semibold text-red-600 tabular">{log.negative_pct}%</td>
+                        <td className="capitalize text-slate-600">{log.channel}</td>
+                        <td>
+                          <Pill className={statusPill(log.status)} dot>
+                            {log.status}
+                          </Pill>
+                        </td>
+                        <td className="text-xs text-slate-500">{log.message}</td>
+                      </tr>
+                    ))}
+                  </DataTable>
+                ) : (
+                  <EmptyState
+                    icon={BellRing}
+                    title="Belum ada alert terkirim"
+                    description="Aktifkan notifikasi Webhook / Email di menu Settings."
+                  />
+                )}
+              </Panel>
 
               {data.platform_status && data.platform_status.length > 0 && (
-                <Card className="bg-white border border-gray-200">
-                  <CardContent className="p-6">
-                    <h3 className="text-lg font-semibold text-gray-900 mb-4">
-                      Log Penarikan Data Nyata (Scraping Audit)
-                    </h3>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="text-left text-gray-500 border-b border-gray-200">
-                            <th className="pb-2 font-medium">Platform</th>
-                            <th className="pb-2 font-medium">Target URL / Query</th>
-                            <th className="pb-2 font-medium">Status</th>
-                            <th className="pb-2 font-medium">Jumlah</th>
-                            <th className="pb-2 font-medium">Keterangan</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {data.platform_status.map((ps, i) => (
-                            <tr key={`${ps.platform}-${i}`} className="border-b border-gray-100">
-                              <td className="py-2.5 font-medium capitalize text-gray-800">
-                                {getPlatformIcon(ps.platform)} {ps.platform}
-                              </td>
-                              <td className="py-2.5 font-mono text-xs text-gray-600 max-w-[240px] truncate">
-                                {ps.url}
-                              </td>
-                              <td className="py-2.5">
-                                <span
-                                  className={`text-xs px-2 py-0.5 rounded-full font-medium ${
-                                    ps.status === "ok"
-                                      ? "bg-emerald-100 text-emerald-700"
-                                      : ps.status === "empty"
-                                      ? "bg-amber-100 text-amber-700"
-                                      : "bg-red-100 text-red-700"
-                                  }`}
-                                >
-                                  {ps.status}
-                                </span>
-                              </td>
-                              <td className="py-2.5 text-gray-700">{ps.count}</td>
-                              <td className="py-2.5 text-gray-600 text-xs">{ps.message}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  </CardContent>
-                </Card>
+                <Panel
+                  title="Log penarikan data (scraping audit)"
+                  description="Transparansi sumber data nyata per platform."
+                  icon={Database}
+                  bodyClassName="p-0"
+                >
+                  <DataTable head={["Platform", "Target URL / Query", "Status", "Jumlah", "Keterangan"]}>
+                    {data.platform_status.map((ps, i) => (
+                      <tr key={`${ps.platform}-${i}`} className="hover:bg-slate-50/70">
+                        <td>
+                          <span className="flex items-center gap-2 font-medium text-slate-800">
+                            <PlatformIcon platform={ps.platform} badge size="xs" />
+                            {getPlatformMeta(ps.platform).label}
+                          </span>
+                        </td>
+                        <td className="max-w-[260px] truncate font-mono text-xs text-slate-500" title={ps.url}>
+                          {ps.url}
+                        </td>
+                        <td>
+                          <Pill className={statusPill(ps.status)} dot>
+                            {ps.status}
+                          </Pill>
+                        </td>
+                        <td className="font-medium text-slate-700 tabular">{ps.count}</td>
+                        <td className="text-xs text-slate-500">{ps.message}</td>
+                      </tr>
+                    ))}
+                  </DataTable>
+                </Panel>
               )}
             </div>
           )}
 
-          {/* TAB 5: CRISIS REPORTS */}
+          {/* ===================== TAB 5: CRISIS REPORTS ===================== */}
           {activeTab === "reports" && data && (
             <div className="space-y-6">
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900">Crisis Reports & PR Consultant</h2>
-                <p className="text-sm text-gray-500">
-                  Ringkasan eksekutif AI, draf tanggapan resmi, strategi PR mendalam, serta ekspor laporan.
-                </p>
-              </div>
-              <SentraAiSummary
-                aiSummary={data.ai_summary}
-                onGetPrRecommendation={handleGetPrRecommendation}
+              <PageHeader
+                title="Crisis Reports"
+                description={activeItem.desc}
+                actions={
+                  <Button
+                    onClick={handleGetPrRecommendation}
+                    className="h-9 rounded-lg bg-brand-600 text-white hover:bg-brand-700"
+                  >
+                    <Sparkles /> Generate strategi PR
+                  </Button>
+                }
               />
-              <SentraCrisisHistory
-                items={data.crisis_history}
-                onUpdateCrisis={handleUpdateCrisis}
-              />
+              <SentraAiSummary aiSummary={data.ai_summary} onGetPrRecommendation={handleGetPrRecommendation} />
+              <SentraCrisisHistory items={data.crisis_history} onUpdateCrisis={handleUpdateCrisis} />
             </div>
           )}
 
-          {/* TAB 6: SETTINGS (ENGINE + ALERTING + BRAND & PLATFORMS) */}
+          {/* ===================== TAB 6: SETTINGS ===================== */}
           {activeTab === "settings" && editBrand && (
-            <div className="max-w-3xl space-y-6">
-              <div>
-                <h2 className="text-2xl font-bold text-gray-900">
-                  Engine, Alerting & Brand Settings
-                </h2>
-                <p className="text-sm text-gray-500">
-                  Pilih model klasifikasi AI, atur notifikasi krisis otomatis, atau ubah profil & platform brand.
-                </p>
-              </div>
+            <div className="mx-auto max-w-4xl space-y-6">
+              <PageHeader title="Settings" description={activeItem.desc} />
 
-              {/* Card 1: AI Engine Selector */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6 space-y-4">
-                  <div className="flex items-center gap-2">
-                    <Cpu className="h-5 w-5 text-[#B10100]" />
-                    <h3 className="text-lg font-semibold text-gray-900">
-                      Pilihan Engine Klasifikasi Sentimen
-                    </h3>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    {ENGINE_OPTIONS.map((opt) => {
-                      const active = selectedEngine === opt.id
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => handleEngineChange(opt.id)}
-                          className={`text-left p-3.5 rounded-xl border transition-all ${
-                            active
-                              ? "border-[#B10100] bg-[#B10100]/5 ring-1 ring-[#B10100]"
-                              : "border-gray-200 hover:border-gray-300 bg-white"
-                          }`}
+              {/* Engine */}
+              <Panel
+                title="Engine klasifikasi sentimen"
+                description="Model yang digunakan untuk melabeli setiap komentar."
+                icon={Cpu}
+              >
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  {ENGINE_OPTIONS.map((opt) => {
+                    const active = selectedEngine === opt.id
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleEngineChange(opt.id)}
+                        className={cn(
+                          "relative rounded-xl border p-4 text-left transition-all",
+                          active
+                            ? "border-brand-600 bg-brand-50/50 ring-1 ring-brand-600"
+                            : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                        )}
+                      >
+                        <span
+                          className={cn(
+                            "absolute right-3 top-3 inline-flex h-4 w-4 items-center justify-center rounded-full border",
+                            active ? "border-brand-600 bg-brand-600 text-white" : "border-slate-300"
+                          )}
                         >
-                          <p className="font-semibold text-sm text-gray-900">{opt.label}</p>
-                          <p className="text-xs text-gray-500 mt-1">{opt.desc}</p>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </CardContent>
-              </Card>
+                          {active && <Check className="h-2.5 w-2.5" strokeWidth={4} />}
+                        </span>
+                        <p className="pr-6 text-sm font-semibold text-slate-900">{opt.label}</p>
+                        <p className="mt-1 text-xs leading-relaxed text-slate-500">{opt.desc}</p>
+                      </button>
+                    )
+                  })}
+                </div>
+              </Panel>
 
-              {/* Card 2: Automated Alerting Configuration */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Bell className="h-5 w-5 text-[#B10100]" />
-                      <h3 className="text-lg font-semibold text-gray-900">
-                        Notifikasi Krisis Otomatis (Webhook / WhatsApp / Email)
-                      </h3>
-                    </div>
-                    <label className="inline-flex items-center gap-2 text-sm cursor-pointer">
+              {/* Alerting */}
+              <Panel
+                title="Notifikasi krisis otomatis"
+                description="Kirim peringatan via Webhook, WhatsApp gateway, atau Email."
+                icon={BellRing}
+                actions={
+                  <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm">
+                    <span className="font-medium text-slate-700">{alertConfig.enabled ? "Aktif" : "Nonaktif"}</span>
+                    <span className="relative inline-flex">
                       <input
                         type="checkbox"
                         checked={alertConfig.enabled}
-                        onChange={(e) =>
-                          setAlertConfig({ ...alertConfig, enabled: e.target.checked })
-                        }
-                        className="h-4 w-4 accent-[#B10100]"
+                        onChange={(e) => setAlertConfig({ ...alertConfig, enabled: e.target.checked })}
+                        className="peer sr-only"
                       />
-                      <span className="font-medium text-gray-700">Aktifkan Alert</span>
-                    </label>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="alertThreshold">Ambang Sentimen Negatif (%)</Label>
+                      <span className="h-5 w-9 rounded-full bg-slate-200 transition-colors peer-checked:bg-brand-600 peer-focus-visible:ring-2 peer-focus-visible:ring-brand-600/30" />
+                      <span className="absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4" />
+                    </span>
+                  </label>
+                }
+              >
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <FormField label="Ambang sentimen negatif (%)" htmlFor="alertThreshold" hint="Kirim peringatan jika komplain ≥ nilai ini.">
                       <Input
                         id="alertThreshold"
                         type="number"
@@ -1371,140 +1418,120 @@ export default function Dashboard() {
                         max={100}
                         value={alertConfig.negative_threshold_pct}
                         onChange={(e) =>
-                          setAlertConfig({
-                            ...alertConfig,
-                            negative_threshold_pct: Number(e.target.value),
-                          })
+                          setAlertConfig({ ...alertConfig, negative_threshold_pct: Number(e.target.value) })
                         }
-                        className="mt-1"
+                        className="rounded-lg"
                       />
-                      <p className="text-xs text-gray-400 mt-1">
-                        Kirim peringatan otomatis jika komplain ≥ nilai ini.
-                      </p>
-                    </div>
-                    <div>
-                      <Label htmlFor="alertEmail">Email Tujuan (Opsional, via SMTP)</Label>
+                    </FormField>
+                    <FormField label="Email tujuan" htmlFor="alertEmail" hint="Opsional, dikirim via SMTP.">
                       <Input
                         id="alertEmail"
                         type="email"
                         placeholder="pr-team@brand.com"
                         value={alertConfig.email_to}
-                        onChange={(e) =>
-                          setAlertConfig({ ...alertConfig, email_to: e.target.value })
-                        }
-                        className="mt-1"
+                        onChange={(e) => setAlertConfig({ ...alertConfig, email_to: e.target.value })}
+                        className="rounded-lg"
                       />
-                    </div>
+                    </FormField>
                   </div>
-
-                  <div>
-                    <Label htmlFor="alertWebhook">
-                      Webhook URL (Slack / Discord / n8n / WhatsApp Gateway)
-                    </Label>
+                  <FormField label="Webhook URL" htmlFor="alertWebhook" hint="Slack / Discord / n8n / WhatsApp gateway">
                     <Input
                       id="alertWebhook"
-                      placeholder="https://discord.com/api/webhooks/... atau endpoint WhatsApp gateway"
+                      placeholder="https://discord.com/api/webhooks/..."
                       value={alertConfig.webhook_url}
-                      onChange={(e) =>
-                        setAlertConfig({ ...alertConfig, webhook_url: e.target.value })
-                      }
-                      className="mt-1 font-mono text-xs"
+                      onChange={(e) => setAlertConfig({ ...alertConfig, webhook_url: e.target.value })}
+                      className="rounded-lg font-mono text-xs"
                     />
-                  </div>
+                  </FormField>
 
-                  {alertStatusMsg && (
-                    <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
-                      {alertStatusMsg}
-                    </p>
-                  )}
+                  {alertStatusMsg && <Notice tone="success">{alertStatusMsg}</Notice>}
 
-                  <div className="flex justify-end gap-2">
+                  <div className="flex justify-end gap-2 border-t border-slate-100 pt-5">
                     <Button
                       type="button"
                       variant="outline"
                       disabled={testingAlert}
                       onClick={handleTestAlert}
+                      className="rounded-lg"
                     >
-                      <Send className="h-4 w-4 mr-1.5" />
-                      {testingAlert ? "Mengirim..." : "Test Alert"}
+                      {testingAlert ? <Loader2 className="animate-spin" /> : <Send />}
+                      {testingAlert ? "Mengirim..." : "Test alert"}
                     </Button>
                     <Button
                       type="button"
                       disabled={savingAlert}
                       onClick={handleSaveAlertConfig}
-                      className="bg-[#B10100] hover:bg-[#8e0100] text-white"
+                      className="rounded-lg bg-brand-600 text-white hover:bg-brand-700"
                     >
-                      <Save className="h-4 w-4 mr-1.5" />
-                      {savingAlert ? "Menyimpan..." : "Simpan Alert Config"}
+                      {savingAlert ? <Loader2 className="animate-spin" /> : <Save />}
+                      {savingAlert ? "Menyimpan..." : "Simpan"}
                     </Button>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </Panel>
 
-              {/* Card 2B: Instagram Authenticated Session & Rate Limiter */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h3 className="text-lg font-semibold text-gray-900">
-                        Instagram Session ID, CSRF Token & Rate Limiter
-                      </h3>
-                      <p className="text-xs text-gray-500 mt-0.5">
-                        Ambil <code className="font-mono bg-gray-100 px-1 rounded">sessionid</code> &amp;{" "}
-                        <code className="font-mono bg-gray-100 px-1 rounded">csrftoken</code> dari Browser DevTools →{" "}
-                        <strong>Application → Cookies → https://www.instagram.com</strong>.
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 text-xs">
-                      <span
-                        className={`px-2 py-0.5 rounded-full font-medium ${
-                          igStatus.session_configured
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-amber-100 text-amber-700"
-                        }`}
-                      >
-                        sessionid: {igStatus.session_configured ? igStatus.session_preview : "Belum diisi"}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full font-medium ${
-                          igStatus.csrf_configured
-                            ? "bg-emerald-100 text-emerald-700"
-                            : "bg-slate-100 text-slate-600"
-                        }`}
-                      >
-                        csrftoken: {igStatus.csrf_configured ? igStatus.csrf_preview : "Auto-fetch"}
-                      </span>
-                    </div>
+              {/* Instagram session */}
+              <Panel
+                title="Instagram session & rate limiter"
+                description={
+                  <>
+                    Ambil <code className="rounded bg-slate-100 px-1 font-mono">sessionid</code> &amp;{" "}
+                    <code className="rounded bg-slate-100 px-1 font-mono">csrftoken</code> dari DevTools → Application →
+                    Cookies → instagram.com
+                  </>
+                }
+                icon={Instagram}
+                actions={
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Pill
+                      className={
+                        igStatus.session_configured
+                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                          : "bg-amber-50 text-amber-700 ring-amber-200"
+                      }
+                      dot
+                    >
+                      sessionid: {igStatus.session_configured ? igStatus.session_preview : "belum diisi"}
+                    </Pill>
+                    <Pill
+                      className={
+                        igStatus.csrf_configured
+                          ? "bg-emerald-50 text-emerald-700 ring-emerald-200"
+                          : "bg-slate-50 text-slate-600 ring-slate-200"
+                      }
+                      dot
+                    >
+                      csrftoken: {igStatus.csrf_configured ? igStatus.csrf_preview : "auto"}
+                    </Pill>
                   </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="igSessionId">Instagram sessionid</Label>
+                }
+              >
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <FormField label="Instagram sessionid" htmlFor="igSessionId">
                       <Input
                         id="igSessionId"
                         type="password"
-                        placeholder="Tempel nilai cookie sessionid (kosongkan jika tidak ubah)"
+                        placeholder="Kosongkan jika tidak diubah"
                         value={igSessionInput}
                         onChange={(e) => setIgSessionInput(e.target.value)}
-                        className="mt-1 font-mono text-xs"
+                        className="rounded-lg font-mono text-xs"
                       />
-                    </div>
-                    <div>
-                      <Label htmlFor="igCsrfToken">Instagram csrftoken</Label>
+                    </FormField>
+                    <FormField label="Instagram csrftoken" htmlFor="igCsrfToken">
                       <Input
                         id="igCsrfToken"
                         type="password"
-                        placeholder="Tempel nilai cookie csrftoken (opsional, auto-ambil jika kosong)"
+                        placeholder="Opsional, auto-ambil jika kosong"
                         value={igCsrfInput}
                         onChange={(e) => setIgCsrfInput(e.target.value)}
-                        className="mt-1 font-mono text-xs"
+                        className="rounded-lg font-mono text-xs"
                       />
-                    </div>
+                    </FormField>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                    <div>
-                      <Label htmlFor="igMaxComments">Max Komen / Scrape (Anti-Bot)</Label>
+                  <div className="grid grid-cols-2 gap-5 sm:grid-cols-4">
+                    <FormField label="Max komen / scrape" htmlFor="igMaxComments">
                       <Input
                         id="igMaxComments"
                         type="number"
@@ -1517,11 +1544,10 @@ export default function Dashboard() {
                             max_comments: Math.min(Math.max(Number(e.target.value) || 12, 1), 20),
                           })
                         }
-                        className="mt-1"
+                        className="rounded-lg"
                       />
-                    </div>
-                    <div>
-                      <Label htmlFor="igMinDelay">Min Delay / Request (detik)</Label>
+                    </FormField>
+                    <FormField label="Min delay (detik)" htmlFor="igMinDelay">
                       <Input
                         id="igMinDelay"
                         type="number"
@@ -1529,14 +1555,11 @@ export default function Dashboard() {
                         min={1}
                         max={30}
                         value={igStatus.min_delay_sec}
-                        onChange={(e) =>
-                          setIgStatus({ ...igStatus, min_delay_sec: Number(e.target.value) })
-                        }
-                        className="mt-1"
+                        onChange={(e) => setIgStatus({ ...igStatus, min_delay_sec: Number(e.target.value) })}
+                        className="rounded-lg"
                       />
-                    </div>
-                    <div>
-                      <Label htmlFor="igMaxDelay">Max Delay / Request (detik)</Label>
+                    </FormField>
+                    <FormField label="Max delay (detik)" htmlFor="igMaxDelay">
                       <Input
                         id="igMaxDelay"
                         type="number"
@@ -1544,69 +1567,57 @@ export default function Dashboard() {
                         min={1.5}
                         max={60}
                         value={igStatus.max_delay_sec}
-                        onChange={(e) =>
-                          setIgStatus({ ...igStatus, max_delay_sec: Number(e.target.value) })
-                        }
-                        className="mt-1"
+                        onChange={(e) => setIgStatus({ ...igStatus, max_delay_sec: Number(e.target.value) })}
+                        className="rounded-lg"
                       />
-                    </div>
-                    <div>
-                      <Label htmlFor="igMaxRpm">Max Request / Menit</Label>
+                    </FormField>
+                    <FormField label="Max request / menit" htmlFor="igMaxRpm">
                       <Input
                         id="igMaxRpm"
                         type="number"
                         min={1}
                         max={30}
                         value={igStatus.max_req_per_min}
-                        onChange={(e) =>
-                          setIgStatus({ ...igStatus, max_req_per_min: Number(e.target.value) })
-                        }
-                        className="mt-1"
+                        onChange={(e) => setIgStatus({ ...igStatus, max_req_per_min: Number(e.target.value) })}
+                        className="rounded-lg"
                       />
-                    </div>
+                    </FormField>
                   </div>
 
-                  {igSaveMsg && (
-                    <p className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-md px-3 py-2">
-                      {igSaveMsg}
-                    </p>
-                  )}
+                  {igSaveMsg && <Notice tone="success">{igSaveMsg}</Notice>}
 
-                  <div className="flex justify-end">
+                  <div className="flex justify-end border-t border-slate-100 pt-5">
                     <Button
                       type="button"
                       disabled={savingIg}
                       onClick={handleSaveInstagramConfig}
-                      className="bg-[#B10100] hover:bg-[#8e0100] text-white"
+                      className="rounded-lg bg-brand-600 text-white hover:bg-brand-700"
                     >
-                      <Save className="h-4 w-4 mr-1.5" />
-                      {savingIg ? "Menyimpan..." : "Simpan Konfigurasi Instagram"}
+                      {savingIg ? <Loader2 className="animate-spin" /> : <Save />}
+                      {savingIg ? "Menyimpan..." : "Simpan konfigurasi"}
                     </Button>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </Panel>
 
-              {/* Card 3: Brand & Platforms */}
-              <Card className="bg-white border border-gray-200">
-                <CardContent className="p-6 space-y-5">
-                  <h3 className="text-lg font-semibold text-gray-900">Profil Brand & Platform</h3>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="editBrandName">Nama Brand *</Label>
+              {/* Brand & platforms */}
+              <Panel title="Profil brand & platform" description="Perubahan akan memicu analisis ulang." icon={Building2}>
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <FormField label="Nama brand *" htmlFor="editBrandName">
                       <Input
                         id="editBrandName"
                         value={editBrand.name}
                         onChange={(e) => setEditBrand({ ...editBrand, name: e.target.value })}
-                        className="mt-1"
+                        className="rounded-lg"
                       />
-                    </div>
-                    <div>
-                      <Label htmlFor="editIndustry">Industri</Label>
+                    </FormField>
+                    <FormField label="Industri" htmlFor="editIndustry">
                       <select
                         id="editIndustry"
                         value={editBrand.industry}
                         onChange={(e) => setEditBrand({ ...editBrand, industry: e.target.value })}
-                        className="mt-1 w-full border border-gray-300 rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-[#B10100]"
+                        className="select-base h-10 w-full"
                       >
                         <option value="">Pilih industri...</option>
                         {INDUSTRY_OPTIONS.map((ind) => (
@@ -1615,76 +1626,64 @@ export default function Dashboard() {
                           </option>
                         ))}
                       </select>
-                    </div>
+                    </FormField>
                   </div>
 
-                  <div>
-                    <Label htmlFor="editPositioning">Brand Positioning</Label>
+                  <FormField label="Brand positioning" htmlFor="editPositioning">
                     <Textarea
                       id="editPositioning"
                       rows={2}
                       value={editBrand.positioning}
-                      onChange={(e) =>
-                        setEditBrand({ ...editBrand, positioning: e.target.value })
-                      }
-                      className="mt-1"
+                      onChange={(e) => setEditBrand({ ...editBrand, positioning: e.target.value })}
+                      className="resize-none rounded-lg"
                     />
-                  </div>
+                  </FormField>
 
-                  <div>
-                    <Label>Brand Values</Label>
-                    <div className="flex gap-2 mt-1">
+                  <FormField label="Brand values">
+                    <div className="flex gap-2">
                       <Input
-                        placeholder="Tambah nilai brand..."
+                        placeholder="Tambah nilai brand lalu Enter..."
                         value={newValueInput}
                         onChange={(e) => setNewValueInput(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" && newValueInput.trim()) {
                             e.preventDefault()
                             if (!editBrand.values.includes(newValueInput.trim())) {
-                              setEditBrand({
-                                ...editBrand,
-                                values: [...editBrand.values, newValueInput.trim()],
-                              })
+                              setEditBrand({ ...editBrand, values: [...editBrand.values, newValueInput.trim()] })
                             }
                             setNewValueInput("")
                           }
                         }}
+                        className="rounded-lg"
                       />
                       <Button
                         type="button"
                         variant="outline"
+                        className="w-10 shrink-0 rounded-lg p-0"
                         onClick={() => {
-                          if (
-                            newValueInput.trim() &&
-                            !editBrand.values.includes(newValueInput.trim())
-                          ) {
-                            setEditBrand({
-                              ...editBrand,
-                              values: [...editBrand.values, newValueInput.trim()],
-                            })
+                          if (newValueInput.trim() && !editBrand.values.includes(newValueInput.trim())) {
+                            setEditBrand({ ...editBrand, values: [...editBrand.values, newValueInput.trim()] })
                             setNewValueInput("")
                           }
                         }}
                       >
-                        <Plus className="h-4 w-4" />
+                        <Plus />
                       </Button>
                     </div>
                     {editBrand.values.length > 0 && (
-                      <div className="flex flex-wrap gap-2 mt-2">
+                      <div className="mt-3 flex flex-wrap gap-2">
                         {editBrand.values.map((val) => (
                           <span
                             key={val}
-                            className="bg-[#B10100]/10 text-[#B10100] px-3 py-1 rounded-full text-xs flex items-center gap-1"
+                            className="inline-flex items-center gap-1.5 rounded-full border border-brand-100 bg-brand-50 py-1 pl-3 pr-1.5 text-xs font-medium text-brand-700"
                           >
                             {val}
                             <button
                               onClick={() =>
-                                setEditBrand({
-                                  ...editBrand,
-                                  values: editBrand.values.filter((v) => v !== val),
-                                })
+                                setEditBrand({ ...editBrand, values: editBrand.values.filter((v) => v !== val) })
                               }
+                              className="rounded-full p-0.5 hover:bg-brand-100"
+                              aria-label={`Hapus ${val}`}
                             >
                               <X className="h-3 w-3" />
                             </button>
@@ -1692,23 +1691,22 @@ export default function Dashboard() {
                         ))}
                       </div>
                     )}
-                  </div>
+                  </FormField>
 
-                  <div className="pt-4 border-t border-gray-200">
-                    <Label className="mb-2 block">
-                      Platform Terhubung ({editBrand.platforms.length})
-                    </Label>
-                    <div className="space-y-2 mb-4">
+                  <div className="border-t border-slate-100 pt-5">
+                    <p className="mb-3 text-sm font-medium text-slate-700">
+                      Platform terhubung <span className="text-slate-400">({editBrand.platforms.length})</span>
+                    </p>
+                    <div className="mb-4 space-y-2">
                       {editBrand.platforms.map((p, idx) => (
                         <div
                           key={`${p.platform}-${idx}`}
-                          className="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-lg px-3 py-2"
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-2.5"
                         >
-                          <div className="min-w-0">
-                            <p className="text-sm font-medium text-gray-800 capitalize">
-                              {getPlatformIcon(p.platform)} {p.platform}
-                            </p>
-                            <p className="text-xs text-gray-500 font-mono truncate">{p.url}</p>
+                          <PlatformIcon platform={p.platform} badge size="sm" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-medium text-slate-800">{getPlatformMeta(p.platform).label}</p>
+                            <p className="truncate font-mono text-xs text-slate-500">{p.url}</p>
                           </div>
                           <button
                             onClick={() =>
@@ -1717,7 +1715,7 @@ export default function Dashboard() {
                                 platforms: editBrand.platforms.filter((_, i) => i !== idx),
                               })
                             }
-                            className="text-gray-400 hover:text-red-600 p-1"
+                            className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
                             title="Hapus platform"
                           >
                             <X className="h-4 w-4" />
@@ -1726,11 +1724,11 @@ export default function Dashboard() {
                       ))}
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-2">
+                    <div className="flex flex-col gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 p-3 sm:flex-row">
                       <select
                         value={newPlatformId}
                         onChange={(e) => setNewPlatformId(e.target.value)}
-                        className="border border-gray-300 rounded-md px-3 py-2 text-sm bg-white"
+                        className="select-base h-10"
                       >
                         {SUPPORTED_PLATFORMS.map((sp) => (
                           <option key={sp.id} value={sp.id}>
@@ -1740,112 +1738,122 @@ export default function Dashboard() {
                       </select>
                       <Input
                         placeholder={
-                          SUPPORTED_PLATFORMS.find((s) => s.id === newPlatformId)?.placeholder ||
-                          "URL platform..."
+                          SUPPORTED_PLATFORMS.find((s) => s.id === newPlatformId)?.placeholder || "URL platform..."
                         }
                         value={newPlatformUrl}
                         onChange={(e) => setNewPlatformUrl(e.target.value)}
-                        className="flex-1"
+                        className="flex-1 rounded-lg bg-white"
                       />
                       <Button
                         type="button"
-                        variant="outline"
                         disabled={!newPlatformUrl.trim()}
+                        className="rounded-lg bg-slate-900 text-white hover:bg-slate-800"
                         onClick={() => {
                           if (!newPlatformUrl.trim()) return
                           setEditBrand({
                             ...editBrand,
-                            platforms: [
-                              ...editBrand.platforms,
-                              { platform: newPlatformId, url: newPlatformUrl.trim() },
-                            ],
+                            platforms: [...editBrand.platforms, { platform: newPlatformId, url: newPlatformUrl.trim() }],
                           })
                           setNewPlatformUrl("")
                         }}
                       >
-                        <Plus className="h-4 w-4 mr-1" /> Tambah
+                        <Plus /> Tambah
                       </Button>
                     </div>
                   </div>
 
-                  <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
-                    <Button variant="outline" onClick={() => setActiveTab("dashboard")}>
+                  <div className="flex justify-end gap-2 border-t border-slate-100 pt-5">
+                    <Button variant="outline" className="rounded-lg" onClick={() => goToTab("dashboard")}>
                       Batal
                     </Button>
-                    <Button
-                      className="bg-[#B10100] hover:bg-[#8e0100] text-white"
-                      onClick={handleSaveSettings}
-                    >
-                      <Save className="h-4 w-4 mr-2" /> Simpan & Analisis Ulang
+                    <Button className="rounded-lg bg-brand-600 text-white hover:bg-brand-700" onClick={handleSaveSettings}>
+                      <Save /> Simpan & analisis ulang
                     </Button>
                   </div>
-                </CardContent>
-              </Card>
+                </div>
+              </Panel>
             </div>
           )}
         </main>
       </div>
 
-      {/* PR Recommendation Modal */}
+      {/* ===================== PR Recommendation Modal ===================== */}
       {showPrModal && (
-        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <Card className="w-full max-w-3xl max-h-[80vh] overflow-hidden bg-white">
-            <CardContent className="p-0">
-              <div className="flex items-center justify-between p-4 border-b border-gray-200">
-                <div className="flex items-center gap-2">
-                  <span className="text-xl">📋</span>
-                  <h3 className="text-lg font-semibold text-gray-900">
-                    PR Consultant Recommendation
-                  </h3>
-                  {prSource && (
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-[#B10100]/10 text-[#B10100] font-medium">
-                      {prSource}
-                    </span>
-                  )}
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="absolute inset-0 bg-slate-950/50 backdrop-blur-sm" onClick={() => setShowPrModal(false)} />
+          <div className="relative flex max-h-[85vh] w-full max-w-3xl animate-in fade-in-0 zoom-in-95 flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-100">
+                  <Sparkles className="h-4 w-4" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-slate-900">Rekomendasi PR Consultant</h3>
+                  {prSource && <p className="text-xs text-slate-500">Sumber: {prSource}</p>}
                 </div>
-                <button
-                  onClick={() => setShowPrModal(false)}
-                  className="p-2 hover:bg-gray-100 rounded-full text-gray-500"
-                >
-                  ✕
-                </button>
               </div>
+              <button
+                onClick={() => setShowPrModal(false)}
+                className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                aria-label="Tutup"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
 
-              <div className="p-6 overflow-y-auto max-h-[60vh]">
-                {loadingPr ? (
-                  <div className="text-center py-12">
-                    <Loader2 className="h-8 w-8 text-[#B10100] animate-spin mx-auto mb-4" />
-                    <p className="text-gray-600">Generating PR recommendation...</p>
+            <div className="scrollbar-thin flex-1 overflow-y-auto px-6 py-5">
+              {loadingPr ? (
+                <div className="space-y-3 py-4">
+                  <div className="flex items-center gap-2 text-sm text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin text-brand-600" /> Menyusun strategi PR...
                   </div>
-                ) : (
-                  <pre className="whitespace-pre-wrap font-sans text-sm text-gray-700 leading-relaxed">
-                    {prRecommendation}
-                  </pre>
-                )}
-              </div>
+                  {[90, 75, 82, 60, 70].map((w, i) => (
+                    <div key={i} className="h-3 animate-pulse rounded bg-slate-100" style={{ width: `${w}%` }} />
+                  ))}
+                </div>
+              ) : (
+                <pre className="whitespace-pre-wrap font-sans text-sm leading-relaxed text-slate-700">
+                  {prRecommendation}
+                </pre>
+              )}
+            </div>
 
-              <div className="flex justify-end gap-3 p-4 border-t border-gray-200 bg-gray-50">
-                {!loadingPr && prRecommendation && (
-                  <Button
-                    variant="outline"
-                    onClick={handleCopyPrRecommendation}
-                    className="border-[#B10100] text-[#B10100] hover:bg-[#B10100]/5"
-                  >
-                    {prCopied ? "Copied!" : "Copy Strategy"}
-                  </Button>
-                )}
-                <Button
-                  variant="outline"
-                  onClick={() => setShowPrModal(false)}
-                  className="text-gray-700"
-                >
-                  Close
+            <div className="flex justify-end gap-2 border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
+              <Button variant="outline" onClick={() => setShowPrModal(false)} className="rounded-lg">
+                Tutup
+              </Button>
+              {!loadingPr && prRecommendation && (
+                <Button onClick={handleCopyPrRecommendation} className="rounded-lg bg-brand-600 text-white hover:bg-brand-700">
+                  {prCopied ? <Check /> : <Copy />}
+                  {prCopied ? "Tersalin!" : "Salin strategi"}
                 </Button>
-              </div>
-            </CardContent>
-          </Card>
+              )}
+            </div>
+          </div>
         </div>
       )}
+    </div>
+  )
+}
+
+function FormField({
+  label,
+  htmlFor,
+  hint,
+  children,
+}: {
+  label: string
+  htmlFor?: string
+  hint?: string
+  children: React.ReactNode
+}) {
+  return (
+    <div>
+      <Label htmlFor={htmlFor} className="mb-1.5 block text-sm font-medium text-slate-700">
+        {label}
+      </Label>
+      {children}
+      {hint && <p className="mt-1.5 text-xs text-slate-400">{hint}</p>}
     </div>
   )
 }

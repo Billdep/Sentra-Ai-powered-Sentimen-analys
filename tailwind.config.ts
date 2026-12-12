@@ -12,7 +12,24 @@ const config: Config = {
   ],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-geist-sans)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        mono: ['var(--font-geist-mono)', 'ui-monospace', 'monospace'],
+      },
       colors: {
+        brand: {
+          50: '#FFF1F1',
+          100: '#FFE1E1',
+          200: '#FFC7C7',
+          300: '#FF9E9E',
+          400: '#F35F5F',
+          500: '#DB2B2B',
+          600: '#B10100',
+          700: '#940100',
+          800: '#7A0100',
+          900: '#510100',
+          950: '#2B0000',
+        },
         background: 'hsl(var(--background))',
         foreground: 'hsl(var(--foreground))',
         card: {
@@ -86,10 +103,18 @@ const config: Config = {
             height: '0',
           },
         },
+        'fade-up': {
+          from: { opacity: '0', transform: 'translateY(8px)' },
+          to: { opacity: '1', transform: 'translateY(0)' },
+        },
+        shimmer: {
+          '100%': { transform: 'translateX(100%)' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
         'accordion-up': 'accordion-up 0.2s ease-out',
+        'fade-up': 'fade-up 0.4s ease-out both',
       },
     },
   },

@@ -1,13 +1,24 @@
 /**
  * Sentiment Distribution Component
- * Displays sentiment stats cards and interactive donut chart with active crisis feed
- * Supports live per-platform filtering using real platform_breakdown data.
+ * Displays sentiment KPI cards, interactive donut chart, and active crisis feed
+ * with live per-platform filtering.
  */
 "use client"
 
 import React, { useState } from "react"
-import { Card, CardContent } from "@/components/ui/card"
-import { MessageCircle, AlertTriangle } from "lucide-react"
+import {
+  MessageSquare,
+  TrendingUp,
+  TrendingDown,
+  ShieldAlert,
+  PieChart,
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+} from "lucide-react"
+import { PlatformIcon, getPlatformMeta } from "@/components/brand/platform-icon"
+import { StatCard, Panel, Pill, EmptyState, severityPill } from "@/components/dashboard/primitives"
+import { cn } from "@/lib/utils"
 import type {
   SentraSummary,
   SentraMeta,
@@ -24,31 +35,6 @@ interface Props {
   platformBreakdown?: Record<string, SentraPlatformBreakdown>
 }
 
-const getPlatformIcon = (platform: string): string => {
-  const icons: Record<string, string> = {
-    twitter: "𝕏",
-    instagram: "📷",
-    tiktok: "🎵",
-    google: "⭐",
-    shopee: "🛒",
-    tokopedia: "🛍️",
-    youtube: "▶️",
-    website: "🌐",
-  }
-  return icons[platform.toLowerCase()] || "📱"
-}
-
-const getSeverityStyles = (severity: string) => {
-  switch (severity) {
-    case "High":
-      return "bg-red-100 text-red-700"
-    case "Medium":
-      return "bg-yellow-100 text-yellow-700"
-    default:
-      return "bg-green-100 text-green-700"
-  }
-}
-
 export function SentraSentimentDistribution({
   summary,
   meta,
@@ -59,7 +45,6 @@ export function SentraSentimentDistribution({
   const [activeSegment, setActiveSegment] = useState<string | null>(null)
   const [selectedPlatform, setSelectedPlatform] = useState<string>("all")
 
-  // Compute active summary based on selected platform filter
   const activeSummary =
     selectedPlatform !== "all" && platformBreakdown?.[selectedPlatform.toLowerCase()]
       ? platformBreakdown[selectedPlatform.toLowerCase()]
@@ -78,54 +63,56 @@ export function SentraSentimentDistribution({
   const filteredCrisisFeed =
     selectedPlatform === "all"
       ? crisisFeed
-      : crisisFeed.filter(
-          (c) => c.platform.toLowerCase() === selectedPlatform.toLowerCase()
-        )
+      : crisisFeed.filter((c) => c.platform.toLowerCase() === selectedPlatform.toLowerCase())
 
   const positivePercent = Math.round(activeSummary.positive_ratio * 100)
   const negativePercent = Math.round(activeSummary.negative_ratio * 100)
   const neutralPercent = Math.round(activeSummary.neutral_ratio * 100)
 
-  const getAlertColor = (level: string) => {
-    switch (level) {
-      case "Critical":
-        return { bg: "bg-red-100", text: "text-red-600", icon: "text-red-600" }
-      case "High":
-        return { bg: "bg-red-100", text: "text-red-600", icon: "text-red-600" }
-      case "Medium":
-        return { bg: "bg-yellow-100", text: "text-yellow-600", icon: "text-yellow-600" }
-      default:
-        return { bg: "bg-green-100", text: "text-green-600", icon: "text-green-600" }
-    }
-  }
+  const alertTone =
+    meta.alert_level === "Low" ? "emerald" : meta.alert_level === "Medium" ? "amber" : "red"
 
-  const alertColors = getAlertColor(meta.alert_level)
+  const alertTextColor =
+    meta.alert_level === "Low"
+      ? "text-emerald-600"
+      : meta.alert_level === "Medium"
+      ? "text-amber-600"
+      : "text-red-600"
 
-  // Segment data with colors
+  const alertCaption =
+    meta.alert_level === "Low"
+      ? "Sentimen terkendali"
+      : meta.alert_level === "Medium"
+      ? "Perlu pemantauan berkala"
+      : "Perlu tindakan segera"
+
   const segments = [
     {
       label: "Positive",
       count: activeSummary.positive,
-      color: "rgba(34, 197, 94, 0.8)",
-      hoverColor: "rgba(34, 197, 94, 1)",
+      color: "#10b981",
+      hoverColor: "#059669",
+      dotClass: "bg-emerald-500",
+      textClass: "text-emerald-600",
       percent: positivePercent,
-      emoji: "😊",
     },
     {
       label: "Neutral",
       count: activeSummary.neutral,
-      color: "rgba(148, 163, 184, 0.65)",
-      hoverColor: "rgba(148, 163, 184, 1)",
+      color: "#94a3b8",
+      hoverColor: "#64748b",
+      dotClass: "bg-slate-400",
+      textClass: "text-slate-600",
       percent: neutralPercent,
-      emoji: "😐",
     },
     {
       label: "Negative",
       count: activeSummary.negative,
-      color: "rgba(239, 68, 68, 0.8)",
-      hoverColor: "rgba(239, 68, 68, 1)",
+      color: "#dc2626",
+      hoverColor: "#b91c1c",
+      dotClass: "bg-red-600",
+      textClass: "text-red-600",
       percent: negativePercent,
-      emoji: "😞",
     },
   ]
 
@@ -143,10 +130,10 @@ export function SentraSentimentDistribution({
           key="empty"
           cx="100"
           cy="100"
-          r="65"
+          r="68"
           fill="none"
-          stroke="#e5e7eb"
-          strokeWidth="30"
+          stroke="#e2e8f0"
+          strokeWidth="22"
         />,
       ]
     }
@@ -155,8 +142,8 @@ export function SentraSentimentDistribution({
     const paths: React.JSX.Element[] = []
     const size = 200
     const center = size / 2
-    const baseOuterRadius = 80
-    const innerRadius = 50
+    const baseOuterRadius = 82
+    const innerRadius = 56
 
     segments.forEach((segment) => {
       if (segment.count === 0) return
@@ -164,9 +151,8 @@ export function SentraSentimentDistribution({
       const rawPct = (segment.count / totalCount) * 100
       const isHovered = hoveredSegment === segment.label
       const isActive = activeSegment === segment.label
-      const outerRadius = isHovered || isActive ? baseOuterRadius + 8 : baseOuterRadius
+      const outerRadius = isHovered || isActive ? baseOuterRadius + 6 : baseOuterRadius
 
-      // Full-circle edge case when 100% of comments belong to one sentiment
       if (rawPct >= 99.9) {
         paths.push(
           <circle
@@ -177,12 +163,10 @@ export function SentraSentimentDistribution({
             fill="none"
             stroke={isHovered || isActive ? segment.hoverColor : segment.color}
             strokeWidth={outerRadius - innerRadius}
-            className="cursor-pointer transition-all duration-300 ease-out"
+            className="cursor-pointer transition-all duration-200 ease-out"
             onMouseEnter={() => setHoveredSegment(segment.label)}
             onMouseLeave={() => setHoveredSegment(null)}
-            onClick={() =>
-              setActiveSegment(activeSegment === segment.label ? null : segment.label)
-            }
+            onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
           />
         )
         return
@@ -190,7 +174,6 @@ export function SentraSentimentDistribution({
 
       const startAngle = (cumulativePercent / 100) * 360
       const endAngle = ((cumulativePercent + rawPct) / 100) * 360
-
       const startRad = ((startAngle - 90) * Math.PI) / 180
       const endRad = ((endAngle - 90) * Math.PI) / 180
 
@@ -219,19 +202,16 @@ export function SentraSentimentDistribution({
           key={segment.label}
           d={pathD}
           fill={isHovered || isActive ? segment.hoverColor : segment.color}
-          className="cursor-pointer transition-all duration-300 ease-out"
+          stroke="#ffffff"
+          strokeWidth={1.5}
+          className="cursor-pointer transition-all duration-200 ease-out"
           style={{
-            filter:
-              isHovered || isActive
-                ? "drop-shadow(0 4px 12px rgba(0,0,0,0.2))"
-                : "drop-shadow(0 2px 4px rgba(0,0,0,0.08))",
-            transformOrigin: "center",
+            opacity:
+              (hoveredSegment || activeSegment) && !isHovered && !isActive ? 0.55 : 1,
           }}
           onMouseEnter={() => setHoveredSegment(segment.label)}
           onMouseLeave={() => setHoveredSegment(null)}
-          onClick={() =>
-            setActiveSegment(activeSegment === segment.label ? null : segment.label)
-          }
+          onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
         />
       )
 
@@ -242,260 +222,230 @@ export function SentraSentimentDistribution({
   }
 
   return (
-    <>
-      {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-        {/* Total Mentions */}
-        <Card className="bg-white shadow-sm border border-gray-200 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex justify-between items-start">
-              <div>
-                <p className="text-gray-500 text-sm font-medium">Total Mentions</p>
-                <h3 className="text-2xl font-bold text-gray-900 mt-1">
-                  {activeSummary.total_comments.toLocaleString()}
-                </h3>
-                <p className="text-gray-400 text-xs mt-1">
-                  {selectedPlatform === "all"
-                    ? `Dari ${meta.platforms.length} platform`
-                    : `Filter: ${selectedPlatform.charAt(0).toUpperCase() + selectedPlatform.slice(1)}`}
-                </p>
-              </div>
-              <div className="bg-blue-100 p-3 rounded-full">
-                <MessageCircle className="h-5 w-5 text-blue-600" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+    <div className="space-y-6">
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Total Mentions"
+          value={activeSummary.total_comments.toLocaleString("id-ID")}
+          icon={MessageSquare}
+          tone="blue"
+          hint={
+            selectedPlatform === "all"
+              ? `Dari ${meta.platforms.length} platform terhubung`
+              : `Filter: ${getPlatformMeta(selectedPlatform).label}`
+          }
+        />
 
-        {/* Positive */}
-        <Card className="bg-white shadow-sm border border-gray-200 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex justify-between items-start">
-              <div>
-                <p className="text-gray-500 text-sm font-medium">Positive</p>
-                <h3 className="text-2xl font-bold text-green-600 mt-1">{positivePercent}%</h3>
-                <p className="text-green-500 text-xs mt-1">{activeSummary.positive} komentar</p>
-              </div>
-              <div className="bg-green-100 p-3 rounded-full">
-                <span className="text-xl">😊</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Positive"
+          value={<span className="text-emerald-600">{positivePercent}%</span>}
+          icon={TrendingUp}
+          tone="emerald"
+          hint={`${activeSummary.positive.toLocaleString("id-ID")} komentar positif`}
+        >
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${positivePercent}%` }} />
+          </div>
+        </StatCard>
 
-        {/* Negative */}
-        <Card className="bg-white shadow-sm border border-gray-200 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex justify-between items-start">
-              <div>
-                <p className="text-gray-500 text-sm font-medium">Negative</p>
-                <h3 className="text-2xl font-bold text-red-600 mt-1">{negativePercent}%</h3>
-                <p className="text-red-500 text-xs mt-1">{activeSummary.negative} komentar</p>
-              </div>
-              <div className="bg-red-100 p-3 rounded-full">
-                <span className="text-xl">😞</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Negative"
+          value={<span className="text-red-600">{negativePercent}%</span>}
+          icon={TrendingDown}
+          tone="red"
+          hint={`${activeSummary.negative.toLocaleString("id-ID")} komentar negatif`}
+        >
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-red-500 transition-all" style={{ width: `${negativePercent}%` }} />
+          </div>
+        </StatCard>
 
-        {/* Alert Level */}
-        <Card className="bg-white shadow-sm border border-gray-200 hover:shadow-md transition-shadow">
-          <CardContent className="p-5">
-            <div className="flex justify-between items-start">
-              <div>
-                <p className="text-gray-500 text-sm font-medium">Alert Level</p>
-                <h3 className={`text-2xl font-bold mt-1 ${alertColors.text}`}>{meta.alert_level}</h3>
-                <p className={`text-xs mt-1 ${alertColors.text}`}>
-                  {meta.alert_level === "Low"
-                    ? "Sentimen baik"
-                    : meta.alert_level === "Medium"
-                    ? "Monitor terus"
-                    : "Perlu tindakan!"}
-                </p>
-              </div>
-              <div className={`p-3 rounded-full ${alertColors.bg}`}>
-                <AlertTriangle className={`h-5 w-5 ${alertColors.icon}`} />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+        <StatCard
+          label="Alert Level"
+          value={<span className={alertTextColor}>{meta.alert_level}</span>}
+          icon={ShieldAlert}
+          tone={alertTone}
+          hint={alertCaption}
+        />
       </div>
 
-      {/* Donut Chart + Active Crisis Feed Row */}
-      <Card className="bg-white shadow-sm border border-gray-200 mb-6">
-        <CardContent className="p-6">
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Donut Chart Section */}
-            <div>
-              <div className="flex justify-between items-center mb-4">
-                <h2 className="text-lg font-semibold text-gray-900">Sentiment Distribution</h2>
-                <select
-                  value={selectedPlatform}
-                  onChange={(e) => {
-                    setSelectedPlatform(e.target.value)
-                    setActiveSegment(null)
-                  }}
-                  className="bg-gray-100 border border-gray-200 rounded-md px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-200 transition-colors cursor-pointer"
-                >
-                  <option value="all">All Platforms</option>
-                  {meta.platforms.map((p) => (
-                    <option key={p} value={p.toLowerCase()}>
-                      {p.charAt(0).toUpperCase() + p.slice(1)}
-                    </option>
-                  ))}
-                </select>
+      {/* Distribution + Active Crisis Feed */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Donut Chart */}
+        <Panel
+          className="lg:col-span-5"
+          title="Sentiment Distribution"
+          description="Proporsi sentimen komentar nyata"
+          icon={PieChart}
+          actions={
+            <select
+              aria-label="Filter platform"
+              value={selectedPlatform}
+              onChange={(e) => {
+                setSelectedPlatform(e.target.value)
+                setActiveSegment(null)
+              }}
+              className="select-base h-8 text-xs"
+            >
+              <option value="all">Semua platform</option>
+              {meta.platforms.map((p) => (
+                <option key={p} value={p.toLowerCase()}>
+                  {getPlatformMeta(p).label}
+                </option>
+              ))}
+            </select>
+          }
+        >
+          <div className="flex flex-col items-center gap-6 sm:flex-row sm:justify-around">
+            <div className="relative shrink-0">
+              <svg width="200" height="200" viewBox="0 0 200 200" className="overflow-visible">
+                {createDonutSegments()}
+              </svg>
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                {displaySegment ? (
+                  <>
+                    <span className={cn("text-3xl font-bold tracking-tight tabular", displaySegment.textClass)}>
+                      {displaySegment.percent}%
+                    </span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-500">{displaySegment.label}</span>
+                    <span className="text-[11px] text-slate-400 tabular">{displaySegment.count} komen</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-3xl font-bold tracking-tight text-slate-900 tabular">
+                      {activeSummary.total_comments}
+                    </span>
+                    <span className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Total
+                    </span>
+                  </>
+                )}
               </div>
-
-              <div className="flex items-center justify-center gap-8">
-                {/* Interactive Donut Chart */}
-                <div className="relative">
-                  <svg width="200" height="200" viewBox="0 0 200 200" className="overflow-visible">
-                    {createDonutSegments()}
-                  </svg>
-                  <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                    {displaySegment ? (
-                      <>
-                        <span className="text-2xl mb-1">{displaySegment.emoji}</span>
-                        <span className="text-2xl font-bold text-gray-800">{displaySegment.percent}%</span>
-                        <span className="text-xs text-gray-500">{displaySegment.label}</span>
-                      </>
-                    ) : (
-                      <>
-                        <span className="text-3xl font-bold text-gray-800">
-                          {activeSummary.total_comments}
-                        </span>
-                        <span className="text-xs text-gray-500 uppercase tracking-wide">Total</span>
-                      </>
-                    )}
-                  </div>
-                </div>
-
-                {/* Interactive Legend */}
-                <div className="space-y-3">
-                  {segments.map((segment) => {
-                    const isActive =
-                      hoveredSegment === segment.label || activeSegment === segment.label
-                    return (
-                      <div
-                        key={segment.label}
-                        className={`flex items-center gap-3 p-2 rounded-lg cursor-pointer transition-all duration-200 ${
-                          isActive ? "bg-gray-100 scale-105" : "hover:bg-gray-50"
-                        }`}
-                        onMouseEnter={() => setHoveredSegment(segment.label)}
-                        onMouseLeave={() => setHoveredSegment(null)}
-                        onClick={() =>
-                          setActiveSegment(activeSegment === segment.label ? null : segment.label)
-                        }
-                      >
-                        <div
-                          className={`w-3 h-3 rounded-sm transition-transform duration-200 ${
-                            isActive ? "scale-125" : ""
-                          }`}
-                          style={{
-                            backgroundColor: isActive ? segment.hoverColor : segment.color,
-                          }}
-                        />
-                        <div>
-                          <p
-                            className={`text-sm font-semibold transition-colors ${
-                              isActive ? "text-gray-900" : "text-gray-700"
-                            }`}
-                          >
-                            {segment.label}
-                          </p>
-                          <p className="text-xs text-gray-500">
-                            {segment.count}{" "}
-                            <span className="text-gray-400">({segment.percent}%)</span>
-                          </p>
-                        </div>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <p className="text-center text-xs text-gray-400 mt-4">
-                Klik segment atau ganti filter platform untuk melihat detail
-              </p>
             </div>
 
-            {/* Active Crisis Feed Section */}
-            <div className="lg:border-l border-gray-200 lg:pl-6">
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-lg font-semibold text-gray-900">Active Crisis Feed</h2>
-                {selectedPlatform !== "all" && (
-                  <span className="text-xs text-[#B10100] bg-[#B10100]/10 px-2 py-0.5 rounded-full font-medium capitalize">
-                    {selectedPlatform}
-                  </span>
-                )}
-              </div>
-              <div className="space-y-3 max-h-[280px] overflow-y-auto pr-2 scrollbar-thin">
-                {filteredCrisisFeed.length > 0 ? (
-                  filteredCrisisFeed.slice(0, 5).map((crisis) => {
-                    const hasLink = crisis.source_url && crisis.source_url !== "#"
-                    const CardWrapper = hasLink ? "a" : "div"
-                    const linkProps = hasLink
-                      ? { href: crisis.source_url, target: "_blank", rel: "noopener noreferrer" }
-                      : {}
-
-                    return (
-                      <CardWrapper
-                        key={crisis.id}
-                        {...linkProps}
-                        className={`block p-3 rounded-lg border border-gray-100 ${
-                          hasLink
-                            ? "hover:bg-gray-50 hover:border-[#B10100]/30 hover:shadow-sm cursor-pointer"
-                            : ""
-                        } transition-all duration-200 group`}
-                      >
-                        <div className="flex justify-between items-start mb-1">
-                          <h3 className="font-medium text-sm text-gray-900 group-hover:text-[#B10100] transition-colors">
-                            {crisis.title}
-                          </h3>
-                          <span
-                            className={`text-xs px-2 py-0.5 rounded font-medium ${getSeverityStyles(
-                              crisis.severity
-                            )}`}
-                          >
-                            {crisis.severity}
-                          </span>
-                        </div>
-                        <p className="text-xs text-gray-600 mb-2 line-clamp-2 italic">
-                          &quot;{crisis.snippet}&quot;
-                        </p>
-                        <div className="flex items-center justify-between text-xs text-gray-400">
-                          <div className="flex items-center">
-                            <span className="mr-1">{getPlatformIcon(crisis.platform)}</span>
-                            <span className="font-medium text-gray-600">{crisis.platform}</span>
-                            <span className="mx-2">•</span>
-                            <span>{crisis.source}</span>
-                            <span className="mx-2">•</span>
-                            <span>{crisis.relative_time}</span>
-                          </div>
-                          {hasLink ? (
-                            <span className="text-xs text-[#B10100] font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
-                              Buka Ulasan ↗
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-gray-400">Tanpa link langsung</span>
-                          )}
-                        </div>
-                      </CardWrapper>
-                    )
-                  })
-                ) : (
-                  <div className="text-center py-8 text-gray-500">
-                    <AlertTriangle className="h-8 w-8 mx-auto mb-2 text-gray-300" />
-                    <p className="text-sm">Tidak ada crisis aktif</p>
-                  </div>
-                )}
-              </div>
+            <div className="w-full space-y-2 sm:w-44">
+              {segments.map((segment) => {
+                const isActive = hoveredSegment === segment.label || activeSegment === segment.label
+                return (
+                  <button
+                    key={segment.label}
+                    type="button"
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition-all",
+                      isActive
+                        ? "border-slate-300 bg-slate-50 shadow-sm"
+                        : "border-transparent hover:border-slate-200 hover:bg-slate-50/60"
+                    )}
+                    onMouseEnter={() => setHoveredSegment(segment.label)}
+                    onMouseLeave={() => setHoveredSegment(null)}
+                    onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={cn("h-2.5 w-2.5 rounded-full", segment.dotClass)} />
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800">{segment.label}</p>
+                        <p className="text-[11px] text-slate-400 tabular">{segment.count} komen</p>
+                      </div>
+                    </div>
+                    <span className="text-sm font-semibold text-slate-900 tabular">{segment.percent}%</span>
+                  </button>
+                )
+              })}
             </div>
           </div>
-        </CardContent>
-      </Card>
-    </>
+
+          <p className="mt-5 text-center text-xs text-slate-400">
+            Klik segmen atau ubah filter platform untuk melihat detail
+          </p>
+        </Panel>
+
+        {/* Active Crisis Feed */}
+        <Panel
+          className="lg:col-span-7"
+          title={
+            <span className="flex items-center gap-2">
+              Active Crisis Feed
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 tabular">
+                {filteredCrisisFeed.length}
+              </span>
+            </span>
+          }
+          description="Komentar negatif prioritas yang berpotensi memicu krisis"
+          icon={AlertTriangle}
+          actions={
+            selectedPlatform !== "all" && (
+              <Pill className="bg-brand-50 text-brand-700 ring-brand-200">
+                {getPlatformMeta(selectedPlatform).label}
+              </Pill>
+            )
+          }
+          bodyClassName="p-0"
+        >
+          <div className="scrollbar-thin max-h-[300px] divide-y divide-slate-100 overflow-y-auto">
+            {filteredCrisisFeed.length > 0 ? (
+              filteredCrisisFeed.slice(0, 6).map((crisis) => {
+                const hasLink = crisis.source_url && crisis.source_url !== "#"
+                const Wrapper = hasLink ? "a" : "div"
+                const linkProps = hasLink
+                  ? { href: crisis.source_url, target: "_blank", rel: "noopener noreferrer" }
+                  : {}
+
+                return (
+                  <Wrapper
+                    key={crisis.id}
+                    {...linkProps}
+                    className={cn(
+                      "group flex gap-3.5 px-5 py-3.5 transition-colors sm:px-6",
+                      hasLink && "cursor-pointer hover:bg-slate-50/80"
+                    )}
+                  >
+                    <PlatformIcon platform={crisis.platform} badge size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="truncate text-sm font-semibold text-slate-900 transition-colors group-hover:text-brand-600">
+                          {crisis.title}
+                        </h3>
+                        <Pill className={severityPill(crisis.severity)} dot>
+                          {crisis.severity}
+                        </Pill>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                        &ldquo;{crisis.snippet}&rdquo;
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="font-medium text-slate-600">
+                            {getPlatformMeta(crisis.platform).label}
+                          </span>
+                          <span>·</span>
+                          <span className="truncate">{crisis.source}</span>
+                          <span>·</span>
+                          <span className="whitespace-nowrap">{crisis.relative_time}</span>
+                        </div>
+                        {hasLink ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-brand-600 opacity-0 transition-opacity group-hover:opacity-100">
+                            Buka <ArrowUpRight className="h-3 w-3" />
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-[10px] text-slate-400">Tanpa link</span>
+                        )}
+                      </div>
+                    </div>
+                  </Wrapper>
+                )
+              })
+            ) : (
+              <EmptyState
+                icon={CheckCircle2}
+                title="Tidak ada crisis aktif"
+                description="Semua sentimen pada filter saat ini berada dalam kondisi aman."
+              />
+            )}
+          </div>
+        </Panel>
+      </div>
+    </div>
   )
 }
 
