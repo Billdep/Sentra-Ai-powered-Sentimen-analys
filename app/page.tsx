@@ -578,7 +578,7 @@ export default function Page() {
         </div>
         <div className="border-t border-slate-100">
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-6 py-6 text-sm text-slate-400 sm:flex-row">
-            <p>&copy; {new Date().getFullYear()} SENTRA by Roxvest. All rights reserved.</p>
+            <p>&copy; {new Date().getFullYear()} SENTRA. All rights reserved.</p>
             <p>Made in Indonesia 🇮🇩</p>
           </div>
         </div>

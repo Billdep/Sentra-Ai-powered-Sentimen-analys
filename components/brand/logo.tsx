@@ -51,7 +51,7 @@ export function SentraLogo({ className, withTag = true, inverted = false }: Logo
               inverted ? "text-white/50" : "text-slate-400"
             )}
           >
-            by Roxvest
+
           </span>
         )}
       </span>

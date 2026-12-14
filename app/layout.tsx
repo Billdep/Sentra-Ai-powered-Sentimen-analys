@@ -6,7 +6,7 @@ import "./globals.css"
 import { ThemeProvider } from "next-themes"
 
 export const metadata: Metadata = {
-  title: "SENTRA by Roxvest — AI-Powered Sentiment & Crisis Detection",
+  title: "SENTRA — AI-Powered Sentiment & Crisis Detection",
   description:
     "SENTRA monitors digital conversations in real-time, detects sentiment spikes, and guides your team with AI-powered insights.",
 }

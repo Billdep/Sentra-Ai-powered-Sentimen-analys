@@ -6,7 +6,10 @@ Digunakan sebagai alternatif dari SVM model jika IndoBERT sudah di-fine-tune.
 import os
 import sys
 import json
-import torch
+try:
+    import torch
+except ImportError:
+    torch = None
 import numpy as np
 from typing import Dict, List, Optional
 
@@ -93,7 +96,7 @@ class IndoBERTPredictor:
 
     def is_available(self) -> bool:
         """Cek apakah IndoBERT siap dijalankan (bobot lokal atau fallback Hugging Face)."""
-        if AutoTokenizer is None or AutoModelForSequenceClassification is None:
+        if torch is None or AutoTokenizer is None or AutoModelForSequenceClassification is None:
             return False
         if _has_local_weights():
             return True
