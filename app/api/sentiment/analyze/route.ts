@@ -25,8 +25,8 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Anti-bot cap: batasi maksimal komentar per platform (default 12, maks 20)
-    const safeLimit = Math.max(1, Math.min(Number(body.limit_per_platform) || 12, 20))
+    // Batasi maksimal komentar per platform (default 50, maks 200)
+    const safeLimit = Math.max(1, Math.min(Number(body.limit_per_platform) || 50, 200))
 
     // Forward request to Python AI API
     const aiResponse = await fetch(`${AI_API_URL}/analyze`, {

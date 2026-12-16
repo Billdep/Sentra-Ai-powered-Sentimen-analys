@@ -490,35 +490,56 @@ class GoogleReviewScraper(BaseScraper):
                     except Exception:
                         pass
 
-                # Anti-bot safe cap: batasi jumlah ulasan & scroll agar natural
-                safe_limit = min(limit, 15)
-                scroll_rounds = max(1, min(3, (safe_limit // 6) + 1))
-                for _ in range(scroll_rounds):
-                    # Klik tombol "Lainnya" / "More" agar teks ulasan penuh
-                    try:
-                        more_buttons = page.locator("button.w8nwRe")
-                        count_more = min(more_buttons.count(), 10)
-                        for idx in range(count_more):
-                            try:
-                                more_buttons.nth(idx).click(timeout=500)
-                            except Exception:
-                                pass
-                    except Exception:
-                        pass
+                # Tarik hingga safe_limit ulasan BERTEKS (maks 200), dengan scroll otomatis hingga target tercapai atau mentok
+                safe_limit = max(1, min(limit, 200))
+                max_scroll_rounds = max(10, min(60, safe_limit))
+                prev_cards_count = 0
+                stagnant_rounds = 0
 
-                    cards_count = page.locator("div.jftiEf").count()
-                    if cards_count >= safe_limit:
+                for _ in range(max_scroll_rounds):
+                    # Hitung ulasan yang benar-benar memiliki teks (bukan bintang-only)
+                    text_reviews_count = page.locator("div.jftiEf span.wiI7pd").count()
+                    if text_reviews_count >= safe_limit:
                         break
 
-                    # Scroll scrollable panel
+                    cards_count = page.locator("div.jftiEf").count()
+                    if cards_count == prev_cards_count:
+                        stagnant_rounds += 1
+                        if stagnant_rounds >= 4:
+                            break
+                    else:
+                        stagnant_rounds = 0
+                        prev_cards_count = cards_count
+
+                    # Scroll scrollable panel + scroll kartu terakhir ke viewport untuk memicu lazy-load Google Maps
                     page.evaluate(
                         """() => {
-                            const containers = Array.from(document.querySelectorAll('div.m6QErb.DxyBCb'));
-                            const target = containers.find(el => el.scrollHeight > el.clientHeight) || containers[containers.length - 1];
-                            if (target) target.scrollTop = target.scrollHeight;
+                            const containers = Array.from(document.querySelectorAll('div.m6QErb.DxyBCb, div[role="feed"]'));
+                            for (const el of containers) {
+                                if (el.scrollHeight > el.clientHeight) {
+                                    el.scrollTop = el.scrollHeight;
+                                }
+                            }
+                            const cards = document.querySelectorAll('div.jftiEf');
+                            if (cards.length > 0) {
+                                cards[cards.length - 1].scrollIntoView({ behavior: 'instant', block: 'end' });
+                            }
                         }"""
                     )
-                    page.wait_for_timeout(int(random.uniform(1400, 2300)))
+                    page.wait_for_timeout(int(random.uniform(900, 1500)))
+
+                # Klik semua tombol "Lainnya" / "More" sekaligus via JS agar teks ulasan penuh
+                try:
+                    page.evaluate(
+                        """() => {
+                            document.querySelectorAll('button.w8nwRe').forEach(btn => {
+                                try { btn.click(); } catch (e) {}
+                            });
+                        }"""
+                    )
+                    page.wait_for_timeout(400)
+                except Exception:
+                    pass
 
                 canonical_url = page.url
 
@@ -704,12 +725,12 @@ class InstagramScraper(BaseScraper):
 
     @staticmethod
     def _safe_comment_cap(requested_limit: int) -> int:
-        """Anti-bot cap: batasi maksimal komentar Instagram per scrape (default 12, maks 20)."""
+        """Anti-bot cap: batasi maksimal komentar Instagram per scrape (default 100, maks 200)."""
         try:
-            env_cap = int(os.getenv("INSTAGRAM_MAX_COMMENTS", "12"))
+            env_cap = int(os.getenv("INSTAGRAM_MAX_COMMENTS", "100"))
         except ValueError:
-            env_cap = 12
-        hard_cap = max(1, min(env_cap, 20))
+            env_cap = 100
+        hard_cap = max(1, min(env_cap, 200))
         return max(1, min(requested_limit, hard_cap))
 
     @staticmethod
@@ -871,8 +892,8 @@ class InstagramScraper(BaseScraper):
                 break
             next_min_id: Optional[str] = None
             post_collected = 0
-            # Anti-bot: maksimal 1 halaman (1 request tunggal) untuk <=15 komentar, maks 2 halaman jika >15
-            max_pages = 1 if per_post_limit <= 15 else 2
+            # Pagination sesuai jumlah komentar yang diminta (maks 15 halaman)
+            max_pages = max(1, min(15, (per_post_limit // 12) + 2))
 
             for _ in range(max_pages):
                 if len(comments) >= limit or post_collected >= per_post_limit:
@@ -1745,11 +1766,11 @@ def _serialize_comments(comments: List[ScrapedComment]) -> List[Dict]:
 
 def scrape_comments_with_status(
     platform_configs: List[Dict[str, str]],
-    limit: int = 15,
+    limit: int = 50,
 ) -> Tuple[List[Dict], List[Dict]]:
-    """Scrape paralel 100% data nyata + kembalikan status per platform (dengan batas anti-bot aman)."""
+    """Scrape paralel 100% data nyata + kembalikan status per platform (maks 200 komentar/platform)."""
     reload_scraper_env()
-    safe_limit = max(1, min(int(limit or 15), 20))
+    safe_limit = max(1, min(int(limit or 50), 200))
     scraper = MultiPlatformScraper()
     comments, status = scraper.scrape_all_with_status(platform_configs, safe_limit)
     return _serialize_comments(comments), status
@@ -1757,7 +1778,7 @@ def scrape_comments_with_status(
 
 def scrape_comments(
     platform_configs: List[Dict[str, str]],
-    limit: int = 15,
+    limit: int = 50,
 ) -> List[Dict]:
     """Convenience function kompatibel mundur untuk scraping 100% data nyata."""
     comments, _ = scrape_comments_with_status(platform_configs, limit)

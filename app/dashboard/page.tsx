@@ -133,7 +133,7 @@ export default function Dashboard() {
   const [activeTab, setActiveTab] = useState("dashboard")
   const [brandData, setBrandData] = useState<BrandData | null>(null)
   const [selectedEngine, setSelectedEngine] = useState<SentraEngine>("hybrid")
-  const [commentLimit, setCommentLimit] = useState<number>(12)
+  const [commentLimit, setCommentLimit] = useState<number>(50)
   const [autoRefreshMin, setAutoRefreshMin] = useState<number>(0)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
@@ -196,7 +196,7 @@ export default function Dashboard() {
     min_delay_sec: 2.5,
     max_delay_sec: 5.5,
     max_req_per_min: 10,
-    max_comments: 12,
+    max_comments: 100,
   })
   const [igSessionInput, setIgSessionInput] = useState("")
   const [igCsrfInput, setIgCsrfInput] = useState("")
@@ -252,7 +252,7 @@ export default function Dashboard() {
           min_delay_sec: Number(igStatus.min_delay_sec) || 2.5,
           max_delay_sec: Number(igStatus.max_delay_sec) || 5.5,
           max_req_per_min: Number(igStatus.max_req_per_min) || 10,
-          max_comments: Math.min(Math.max(Number(igStatus.max_comments) || 12, 1), 20),
+          max_comments: Math.min(Math.max(Number(igStatus.max_comments) || 100, 1), 200),
         }),
       })
       if (res.ok) {
@@ -273,7 +273,7 @@ export default function Dashboard() {
     async (brand: BrandData, engine: SentraEngine, limitOverride?: number) => {
       setLoading(true)
       setError(null)
-      const safeLimit = Math.min(Math.max(limitOverride ?? commentLimit ?? 12, 1), 20)
+      const safeLimit = Math.min(Math.max(limitOverride ?? commentLimit ?? 50, 1), 200)
 
       try {
         const response = await fetch("/api/sentiment/analyze", {
@@ -316,7 +316,7 @@ export default function Dashboard() {
     }
 
     const storedEngine = (localStorage.getItem("sentra_engine") as SentraEngine) || "hybrid"
-    const storedLimit = Math.min(Math.max(Number(localStorage.getItem("sentra_limit")) || 12, 1), 20)
+    const storedLimit = Math.min(Math.max(Number(localStorage.getItem("sentra_limit")) || 50, 1), 200)
     setSelectedEngine(storedEngine)
     setCommentLimit(storedLimit)
 
@@ -748,11 +748,12 @@ export default function Dashboard() {
                   }}
                   className="select-base pl-8 text-xs"
                 >
-                  <option value={5}>5 komen</option>
-                  <option value={10}>10 komen</option>
-                  <option value={12}>12 komen (Aman)</option>
-                  <option value={15}>15 komen</option>
-                  <option value={20}>20 komen (Maks)</option>
+                  <option value={20}>20 komen</option>
+                  <option value={50}>50 komen (Default)</option>
+                  <option value={75}>75 komen</option>
+                  <option value={100}>100 komen</option>
+                  <option value={150}>150 komen</option>
+                  <option value={200}>200 komen (Maks)</option>
                 </select>
               </div>
 
@@ -1536,12 +1537,12 @@ export default function Dashboard() {
                         id="igMaxComments"
                         type="number"
                         min={1}
-                        max={20}
-                        value={igStatus.max_comments ?? 12}
+                        max={200}
+                        value={igStatus.max_comments ?? 100}
                         onChange={(e) =>
                           setIgStatus({
                             ...igStatus,
-                            max_comments: Math.min(Math.max(Number(e.target.value) || 12, 1), 20),
+                            max_comments: Math.min(Math.max(Number(e.target.value) || 100, 1), 200),
                           })
                         }
                         className="rounded-lg"

@@ -160,7 +160,7 @@ class BusinessProfileRequest(BaseModel):
     values: Optional[List[str]] = Field(default_factory=list, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default_factory=list, max_length=10)
     default_engine: EngineType = Field(default="hybrid")
-    default_limit_per_platform: int = Field(default=12, ge=1, le=20)
+    default_limit_per_platform: int = Field(default=50, ge=1, le=200)
 
 
 class BusinessProfileUpdateRequest(BaseModel):
@@ -170,13 +170,13 @@ class BusinessProfileUpdateRequest(BaseModel):
     values: Optional[List[str]] = Field(default=None, max_length=20)
     platforms: Optional[List[PlatformConfig]] = Field(default=None, max_length=10)
     default_engine: Optional[EngineType] = Field(default=None)
-    default_limit_per_platform: Optional[int] = Field(default=None, ge=1, le=20)
+    default_limit_per_platform: Optional[int] = Field(default=None, ge=1, le=200)
 
 
 class AnalyzeRequest(BaseModel):
     brand_name: str = Field(..., min_length=1, max_length=100)
     platforms: List[PlatformConfig] = Field(default_factory=list, max_length=10)
-    limit_per_platform: int = Field(default=12, ge=1, le=20)
+    limit_per_platform: int = Field(default=50, ge=1, le=200)
     engine: EngineType = Field(default="hybrid")
     brand_industry: Optional[str] = Field(default="", max_length=100)
     brand_positioning: Optional[str] = Field(default="", max_length=500)
@@ -274,7 +274,7 @@ class InstagramConfigRequest(BaseModel):
     min_delay_sec: Optional[float] = Field(default=None, ge=1.0, le=30.0)
     max_delay_sec: Optional[float] = Field(default=None, ge=1.5, le=60.0)
     max_req_per_min: Optional[int] = Field(default=None, ge=1, le=30)
-    max_comments: Optional[int] = Field(default=None, ge=1, le=20)
+    max_comments: Optional[int] = Field(default=None, ge=1, le=200)
 
 
 class TextInput(BaseModel):
@@ -753,7 +753,7 @@ async def health():
             "min_delay_sec": float(os.getenv("INSTAGRAM_MIN_DELAY_SEC", "2.5")),
             "max_delay_sec": float(os.getenv("INSTAGRAM_MAX_DELAY_SEC", "5.5")),
             "max_req_per_min": int(os.getenv("INSTAGRAM_MAX_REQ_PER_MIN", "10")),
-            "max_comments": int(os.getenv("INSTAGRAM_MAX_COMMENTS", "12")),
+            "max_comments": int(os.getenv("INSTAGRAM_MAX_COMMENTS", "100")),
         },
         "timestamp": datetime.now().isoformat(),
     }
@@ -1034,7 +1034,7 @@ async def get_instagram_config():
         "min_delay_sec": float(os.getenv("INSTAGRAM_MIN_DELAY_SEC", "2.5")),
         "max_delay_sec": float(os.getenv("INSTAGRAM_MAX_DELAY_SEC", "5.5")),
         "max_req_per_min": int(os.getenv("INSTAGRAM_MAX_REQ_PER_MIN", "10")),
-        "max_comments": int(os.getenv("INSTAGRAM_MAX_COMMENTS", "12")),
+        "max_comments": int(os.getenv("INSTAGRAM_MAX_COMMENTS", "100")),
     }
 
 
@@ -1052,7 +1052,7 @@ async def update_instagram_config(payload: InstagramConfigRequest):
     if payload.max_req_per_min is not None:
         updates["INSTAGRAM_MAX_REQ_PER_MIN"] = str(payload.max_req_per_min)
     if payload.max_comments is not None:
-        updates["INSTAGRAM_MAX_COMMENTS"] = str(max(1, min(payload.max_comments, 20)))
+        updates["INSTAGRAM_MAX_COMMENTS"] = str(max(1, min(payload.max_comments, 200)))
 
     if updates:
         _persist_env_updates(updates)
