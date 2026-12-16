@@ -647,8 +647,8 @@ export default function Dashboard() {
               Platform terhubung
             </p>
             <div className="space-y-0.5">
-              {brandData.platforms.map((p) => (
-                <div key={p.platform} className="flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm text-slate-600">
+              {brandData.platforms.map((p, idx) => (
+                <div key={`${p.platform}-${idx}`} className="flex items-center gap-3 rounded-lg px-3 py-1.5 text-sm text-slate-600">
                   <PlatformIcon platform={p.platform} className="text-slate-400" />
                   <span className="flex-1 truncate">{getPlatformMeta(p.platform).label}</span>
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
@@ -1199,8 +1199,8 @@ export default function Dashboard() {
                       className="select-base"
                     >
                       <option value="all">Semua platform</option>
-                      {data.meta.platforms.map((p) => (
-                        <option key={p} value={p.toLowerCase()}>
+                      {Array.from(new Set(data.meta.platforms.map((p) => p.toLowerCase()))).map((p) => (
+                        <option key={p} value={p}>
                           {getPlatformMeta(p).label}
                         </option>
                       ))}

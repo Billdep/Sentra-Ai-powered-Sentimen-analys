@@ -289,8 +289,8 @@ export function SentraSentimentDistribution({
               className="select-base h-8 text-xs"
             >
               <option value="all">Semua platform</option>
-              {meta.platforms.map((p) => (
-                <option key={p} value={p.toLowerCase()}>
+              {Array.from(new Set(meta.platforms.map((p) => p.toLowerCase()))).map((p) => (
+                <option key={p} value={p}>
                   {getPlatformMeta(p).label}
                 </option>
               ))}

@@ -1,7 +1,8 @@
 {
   "model_name": "indobenchmark/indobert-base-p1",
-  "dataset": "IGAR igar_cleaned_full.csv (367,160 unique cleaned rows)",
-  "timestamp": "2026-12-16T15:33:30.911565",
+  "dataset": "IGAR + Tokopedia 2025 + SmSA IndoNLU (436,105 unique cleaned rows)",
+  "timestamp": "2026-12-17T05:38:23.253981",
+  "gpu_device": "NVIDIA GeForce RTX 4070 Laptop GPU",
   "num_labels": 3,
   "label2id": {
     "Negative": 0,
@@ -13,21 +14,40 @@
     "1": "Neutral",
     "2": "Positive"
   },
-  "train_size": 293728,
-  "val_size": 36716,
-  "test_size": 36716,
-  "test_accuracy": 0.8385989759233032,
-  "test_macro_f1": 0.682377941036224,
-  "test_weighted_f1": 0.841643077012486,
+  "train_size": 348884,
+  "val_size": 43610,
+  "test_size": 43611,
+  "test_accuracy": 0.8590722524133819,
+  "test_macro_f1": 0.703046150494569,
+  "test_weighted_f1": 0.8606247358027279,
   "class_weights_sqrt": [
-    0.5798,
-    1.6695,
-    0.7507
+    0.6157,
+    1.7233,
+    0.6609
   ],
   "max_length": 96,
   "batch_size": 64,
-  "gradient_accumulation_steps": 1,
+  "per_device_batch_size": 32,
+  "gradient_accumulation_steps": 2,
   "learning_rate": 3e-05,
   "num_epochs": 2,
-  "classification_report": "              precision    recall  f1-score   support\n\n    Negative       0.88      0.90      0.89     21381\n     Neutral       0.27      0.31      0.29      2579\n    Positive       0.90      0.84      0.87     12756\n\n    accuracy                           0.84     36716\n   macro avg       0.68      0.68      0.68     36716\nweighted avg       0.85      0.84      0.84     36716\n"
+  "train_time_minutes": 30.55,
+  "confusion_matrix": [
+    [
+      19888,
+      1244,
+      722
+    ],
+    [
+      1405,
+      903,
+      482
+    ],
+    [
+      1441,
+      852,
+      16674
+    ]
+  ],
+  "classification_report": "              precision    recall  f1-score   support\n\n    Negative       0.87      0.91      0.89     21854\n     Neutral       0.30      0.32      0.31      2790\n    Positive       0.93      0.88      0.91     18967\n\n    accuracy                           0.86     43611\n   macro avg       0.70      0.70      0.70     43611\nweighted avg       0.86      0.86      0.86     43611\n"
 }
