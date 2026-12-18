@@ -33,6 +33,7 @@ interface Props {
   distribution: SentraSentimentBucket[]
   crisisFeed?: SentraCrisisItem[]
   platformBreakdown?: Record<string, SentraPlatformBreakdown>
+  healthScore?: number | null
 }
 
 export function SentraSentimentDistribution({
@@ -40,6 +41,7 @@ export function SentraSentimentDistribution({
   meta,
   crisisFeed = [],
   platformBreakdown,
+  healthScore: healthScoreProp,
 }: Props) {
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null)
   const [activeSegment, setActiveSegment] = useState<string | null>(null)
@@ -68,6 +70,46 @@ export function SentraSentimentDistribution({
   const positivePercent = Math.round(activeSummary.positive_ratio * 100)
   const negativePercent = Math.round(activeSummary.negative_ratio * 100)
   const neutralPercent = Math.round(activeSummary.neutral_ratio * 100)
+
+  // Compute Business Health Score (0-100), matching ai/database.py compute_health_score
+  const healthScore =
+    selectedPlatform === "all" && typeof healthScoreProp === "number"
+      ? healthScoreProp
+      : activeSummary.total_comments > 0
+      ? Math.round(
+          Math.max(
+            0,
+            Math.min(
+              100,
+              activeSummary.positive_ratio * 100 +
+                activeSummary.neutral_ratio * 65 -
+                activeSummary.negative_ratio * 80
+            )
+          )
+        )
+      : 0
+
+  const healthGaugeCircumference = 106.8
+  const healthGaugeOffset = healthGaugeCircumference * (1 - healthScore / 100)
+
+  const healthStatus =
+    healthScore >= 70
+      ? {
+          label: "Sehat",
+          badgeClass: "bg-emerald-50 text-emerald-700",
+          ringClass: "text-emerald-500",
+        }
+      : healthScore >= 45
+      ? {
+          label: "Perlu Pantauan",
+          badgeClass: "bg-amber-50 text-amber-700",
+          ringClass: "text-amber-500",
+        }
+      : {
+          label: "Perlu Tindakan",
+          badgeClass: "bg-red-50 text-red-700",
+          ringClass: "text-red-600",
+        }
 
   const alertTone =
     meta.alert_level === "Low" ? "emerald" : meta.alert_level === "Medium" ? "amber" : "red"
@@ -224,7 +266,40 @@ export function SentraSentimentDistribution({
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {/* KPI 1: Business Health Score */}
+        <div className="panel flex flex-col justify-between p-5">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-[13px] font-medium text-slate-500">Business Health</p>
+            <svg className="h-8 w-8 shrink-0 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
+              <circle cx="22" cy="22" r="17" fill="none" stroke="currentColor" strokeWidth="4" className="text-slate-100" />
+              <circle
+                cx="22"
+                cy="22"
+                r="17"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="4"
+                strokeDasharray={healthGaugeCircumference}
+                strokeDashoffset={healthGaugeOffset}
+                strokeLinecap="round"
+                className={healthStatus.ringClass}
+              />
+            </svg>
+          </div>
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-[28px] font-semibold leading-none tracking-tight text-slate-900 tabular">
+              {healthScore}
+            </span>
+            <span className="text-xs font-medium text-slate-400 tabular">/ 100</span>
+          </div>
+          <div className="mt-2">
+            <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold", healthStatus.badgeClass)}>
+              {healthStatus.label}
+            </span>
+          </div>
+        </div>
+
         <StatCard
           label="Total Mentions"
           value={activeSummary.total_comments.toLocaleString("id-ID")}
