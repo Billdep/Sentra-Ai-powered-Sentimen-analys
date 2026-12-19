@@ -66,9 +66,17 @@ INDONESIAN_STOPWORDS = set([
 
 try:
     ENGLISH_STOPWORDS = set(stopwords.words('english'))
-except:
-    nltk.download('stopwords', quiet=True)
-    ENGLISH_STOPWORDS = set(stopwords.words('english'))
+except Exception:
+    try:
+        nltk.download('stopwords', quiet=True)
+        ENGLISH_STOPWORDS = set(stopwords.words('english'))
+    except Exception:
+        ENGLISH_STOPWORDS = {
+            'the', 'a', 'an', 'and', 'or', 'is', 'are', 'was', 'were', 'be', 'been',
+            'in', 'on', 'at', 'to', 'for', 'of', 'with', 'by', 'from', 'this', 'that',
+            'it', 'its', 'i', 'me', 'my', 'you', 'your', 'we', 'our', 'they', 'their',
+            'he', 'she', 'him', 'her', 'so', 'if', 'as', 'just', 'about', 'into',
+        }
 
 # Hapus kata negasi dari English stopwords juga (not, no, nor, don't, etc.)
 ENGLISH_NEGATION_WORDS = {

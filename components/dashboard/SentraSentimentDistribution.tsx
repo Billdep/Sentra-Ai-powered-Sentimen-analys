@@ -1,12 +1,24 @@
 /**
- * Sentiment Distribution Component (Stitch Bento Row 1 + Row 2)
- * Displays 4 KPI Bento Cards + 5:7 Asymmetric Sentiment Donut & Active Crisis Feed
+ * Sentiment Distribution Component
+ * Displays sentiment KPI cards, interactive donut chart, and active crisis feed
+ * with live per-platform filtering.
  */
 "use client"
 
 import React, { useState } from "react"
-import { ExternalLink, MessageSquare, ShieldAlert } from "lucide-react"
-import { PlatformIcon, formatPlatformLabel } from "@/components/dashboard/PlatformIcon"
+import {
+  MessageSquare,
+  TrendingUp,
+  TrendingDown,
+  ShieldAlert,
+  PieChart,
+  AlertTriangle,
+  ArrowUpRight,
+  CheckCircle2,
+} from "lucide-react"
+import { PlatformIcon, getPlatformMeta } from "@/components/brand/platform-icon"
+import { StatCard, Panel, Pill, EmptyState, severityPill } from "@/components/dashboard/primitives"
+import { cn } from "@/lib/utils"
 import type {
   SentraSummary,
   SentraMeta,
@@ -21,19 +33,7 @@ interface Props {
   distribution: SentraSentimentBucket[]
   crisisFeed?: SentraCrisisItem[]
   platformBreakdown?: Record<string, SentraPlatformBreakdown>
-  negativeDelta?: number | null
-  onReplyToCrisis?: (crisis: SentraCrisisItem) => void
-}
-
-const getSeverityBadgeClasses = (severity: string) => {
-  switch (severity) {
-    case "High":
-      return "bg-[#FEF2F2] text-[#991B1B] dark:bg-red-950/60 dark:text-red-300"
-    case "Medium":
-      return "bg-[#FFFBEB] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300"
-    default:
-      return "bg-[#F1F5F9] text-[#38485D] dark:bg-slate-800 dark:text-slate-300"
-  }
+  healthScore?: number | null
 }
 
 export function SentraSentimentDistribution({
@@ -41,8 +41,7 @@ export function SentraSentimentDistribution({
   meta,
   crisisFeed = [],
   platformBreakdown,
-  negativeDelta = null,
-  onReplyToCrisis,
+  healthScore: healthScoreProp,
 }: Props) {
   const [hoveredSegment, setHoveredSegment] = useState<string | null>(null)
   const [activeSegment, setActiveSegment] = useState<string | null>(null)
@@ -69,14 +68,24 @@ export function SentraSentimentDistribution({
       : crisisFeed.filter((c) => c.platform.toLowerCase() === selectedPlatform.toLowerCase())
 
   const positivePercent = Math.round(activeSummary.positive_ratio * 100)
-  const neutralPercent = Math.round(activeSummary.neutral_ratio * 100)
   const negativePercent = Math.round(activeSummary.negative_ratio * 100)
+  const neutralPercent = Math.round(activeSummary.neutral_ratio * 100)
 
-  // Compute Business Health Score (0-100) from real sentiment ratios
+  // Compute Business Health Score (0-100), matching ai/database.py compute_health_score
   const healthScore =
-    activeSummary.total_comments > 0
+    selectedPlatform === "all" && typeof healthScoreProp === "number"
+      ? healthScoreProp
+      : activeSummary.total_comments > 0
       ? Math.round(
-          Math.max(0, Math.min(100, 50 + (activeSummary.positive_ratio - activeSummary.negative_ratio) * 50))
+          Math.max(
+            0,
+            Math.min(
+              100,
+              activeSummary.positive_ratio * 100 +
+                activeSummary.neutral_ratio * 65 -
+                activeSummary.negative_ratio * 80
+            )
+          )
         )
       : 0
 
@@ -86,99 +95,184 @@ export function SentraSentimentDistribution({
   const healthStatus =
     healthScore >= 70
       ? {
-          label: negativeDelta !== null && negativeDelta < 0 ? `+${Math.abs(negativeDelta)} Improving` : "Healthy",
-          badgeClass: "bg-[#ECFDF5] text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-300",
-          ringClass: "text-[#10B981]",
+          label: "Sehat",
+          badgeClass: "bg-emerald-50 text-emerald-700",
+          ringClass: "text-emerald-500",
         }
       : healthScore >= 45
       ? {
-          label: "Watch closely",
-          badgeClass: "bg-[#FFFBEB] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300",
-          ringClass: "text-[#F59E0B]",
+          label: "Perlu Pantauan",
+          badgeClass: "bg-amber-50 text-amber-700",
+          ringClass: "text-amber-500",
         }
       : {
-          label: "Needs action",
-          badgeClass: "bg-[#FEF2F2] text-[#991B1B] dark:bg-red-950/60 dark:text-red-300",
-          ringClass: "text-[#DC2626]",
+          label: "Perlu Tindakan",
+          badgeClass: "bg-red-50 text-red-700",
+          ringClass: "text-red-600",
         }
 
-  const alertBadge =
-    meta.alert_level === "Critical" || meta.alert_level === "High"
-      ? {
-          label: "Action",
-          badgeClass: "bg-[#FEF2F2] text-[#991B1B] dark:bg-red-950/60 dark:text-red-300",
-        }
+  const alertTone =
+    meta.alert_level === "Low" ? "emerald" : meta.alert_level === "Medium" ? "amber" : "red"
+
+  const alertTextColor =
+    meta.alert_level === "Low"
+      ? "text-emerald-600"
       : meta.alert_level === "Medium"
-      ? {
-          label: "Watch",
-          badgeClass: "bg-[#FFFBEB] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300",
-        }
-      : {
-          label: "Stable",
-          badgeClass: "bg-[#ECFDF5] text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-300",
-        }
+      ? "text-amber-600"
+      : "text-red-600"
 
-  // Thin-ring donut geometry (r=64, circumference = 2 * pi * 64 = 402.12)
-  const circumference = 2 * Math.PI * 64
-  const totalCount = activeSummary.total_comments
-  const posLen = totalCount > 0 ? (activeSummary.positive / totalCount) * circumference : 0
-  const neuLen = totalCount > 0 ? (activeSummary.neutral / totalCount) * circumference : 0
-  const negLen = totalCount > 0 ? (activeSummary.negative / totalCount) * circumference : 0
+  const alertCaption =
+    meta.alert_level === "Low"
+      ? "Sentimen terkendali"
+      : meta.alert_level === "Medium"
+      ? "Perlu pemantauan berkala"
+      : "Perlu tindakan segera"
 
   const segments = [
     {
       label: "Positive",
       count: activeSummary.positive,
+      color: "#10b981",
+      hoverColor: "#059669",
+      dotClass: "bg-emerald-500",
+      textClass: "text-emerald-600",
       percent: positivePercent,
-      length: posLen,
-      offset: 0,
-      strokeClass: "text-[#10B981]",
-      dotClass: "bg-[#10B981]",
     },
     {
       label: "Neutral",
       count: activeSummary.neutral,
+      color: "#94a3b8",
+      hoverColor: "#64748b",
+      dotClass: "bg-slate-400",
+      textClass: "text-slate-600",
       percent: neutralPercent,
-      length: neuLen,
-      offset: -posLen,
-      strokeClass: "text-[#64748B]",
-      dotClass: "bg-[#64748B]",
     },
     {
       label: "Negative",
       count: activeSummary.negative,
+      color: "#dc2626",
+      hoverColor: "#b91c1c",
+      dotClass: "bg-red-600",
+      textClass: "text-red-600",
       percent: negativePercent,
-      length: negLen,
-      offset: -(posLen + neuLen),
-      strokeClass: "text-[#DC2626]",
-      dotClass: "bg-[#DC2626]",
     },
   ]
 
-  const highlightedSegment = hoveredSegment
+  const displaySegment = hoveredSegment
     ? segments.find((s) => s.label === hoveredSegment)
     : activeSegment
     ? segments.find((s) => s.label === activeSegment)
     : null
 
+  const createDonutSegments = () => {
+    const totalCount = activeSummary.total_comments
+    if (totalCount === 0) {
+      return [
+        <circle
+          key="empty"
+          cx="100"
+          cy="100"
+          r="68"
+          fill="none"
+          stroke="#e2e8f0"
+          strokeWidth="22"
+        />,
+      ]
+    }
+
+    let cumulativePercent = 0
+    const paths: React.JSX.Element[] = []
+    const size = 200
+    const center = size / 2
+    const baseOuterRadius = 82
+    const innerRadius = 56
+
+    segments.forEach((segment) => {
+      if (segment.count === 0) return
+
+      const rawPct = (segment.count / totalCount) * 100
+      const isHovered = hoveredSegment === segment.label
+      const isActive = activeSegment === segment.label
+      const outerRadius = isHovered || isActive ? baseOuterRadius + 6 : baseOuterRadius
+
+      if (rawPct >= 99.9) {
+        paths.push(
+          <circle
+            key={segment.label}
+            cx={center}
+            cy={center}
+            r={(outerRadius + innerRadius) / 2}
+            fill="none"
+            stroke={isHovered || isActive ? segment.hoverColor : segment.color}
+            strokeWidth={outerRadius - innerRadius}
+            className="cursor-pointer transition-all duration-200 ease-out"
+            onMouseEnter={() => setHoveredSegment(segment.label)}
+            onMouseLeave={() => setHoveredSegment(null)}
+            onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
+          />
+        )
+        return
+      }
+
+      const startAngle = (cumulativePercent / 100) * 360
+      const endAngle = ((cumulativePercent + rawPct) / 100) * 360
+      const startRad = ((startAngle - 90) * Math.PI) / 180
+      const endRad = ((endAngle - 90) * Math.PI) / 180
+
+      const x1Outer = center + outerRadius * Math.cos(startRad)
+      const y1Outer = center + outerRadius * Math.sin(startRad)
+      const x2Outer = center + outerRadius * Math.cos(endRad)
+      const y2Outer = center + outerRadius * Math.sin(endRad)
+
+      const x1Inner = center + innerRadius * Math.cos(endRad)
+      const y1Inner = center + innerRadius * Math.sin(endRad)
+      const x2Inner = center + innerRadius * Math.cos(startRad)
+      const y2Inner = center + innerRadius * Math.sin(startRad)
+
+      const largeArc = rawPct > 50 ? 1 : 0
+
+      const pathD = `
+        M ${x1Outer} ${y1Outer}
+        A ${outerRadius} ${outerRadius} 0 ${largeArc} 1 ${x2Outer} ${y2Outer}
+        L ${x1Inner} ${y1Inner}
+        A ${innerRadius} ${innerRadius} 0 ${largeArc} 0 ${x2Inner} ${y2Inner}
+        Z
+      `
+
+      paths.push(
+        <path
+          key={segment.label}
+          d={pathD}
+          fill={isHovered || isActive ? segment.hoverColor : segment.color}
+          stroke="#ffffff"
+          strokeWidth={1.5}
+          className="cursor-pointer transition-all duration-200 ease-out"
+          style={{
+            opacity:
+              (hoveredSegment || activeSegment) && !isHovered && !isActive ? 0.55 : 1,
+          }}
+          onMouseEnter={() => setHoveredSegment(segment.label)}
+          onMouseLeave={() => setHoveredSegment(null)}
+          onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
+        />
+      )
+
+      cumulativePercent += rawPct
+    })
+
+    return paths
+  }
+
   return (
-    <div className="flex flex-col gap-5">
-      {/* Row 1: 4 KPI Bento Cards */}
-      <section aria-label="Key performance indicators" className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
+    <div className="space-y-6">
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {/* KPI 1: Business Health Score */}
-        <article className="flex h-full flex-col justify-between gap-3 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-          <header className="flex items-center justify-between gap-2">
-            <h2 className="text-[13px] font-medium text-[#64748B] dark:text-[#94A3B8]">Business Health Score</h2>
+        <div className="panel flex flex-col justify-between p-5">
+          <div className="flex items-start justify-between gap-3">
+            <p className="text-[13px] font-medium text-slate-500">Business Health</p>
             <svg className="h-8 w-8 shrink-0 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
-              <circle
-                cx="22"
-                cy="22"
-                r="17"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="4"
-                className="text-[#F1F5F9] dark:text-[#1E293B]"
-              />
+              <circle cx="22" cy="22" r="17" fill="none" stroke="currentColor" strokeWidth="4" className="text-slate-100" />
               <circle
                 cx="22"
                 cy="22"
@@ -192,307 +286,240 @@ export function SentraSentimentDistribution({
                 className={healthStatus.ringClass}
               />
             </svg>
-          </header>
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-[36px] font-bold leading-[42px] tracking-[-0.03em] text-[#0F172A] tabular-nums dark:text-[#F8FAFC]">
-                {healthScore}
-              </span>
-              <span className="text-sm text-[#64748B] tabular-nums dark:text-[#94A3B8]">/ 100</span>
-            </div>
-            <div>
-              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-medium tabular-nums ${healthStatus.badgeClass}`}>
-                {healthStatus.label}
-              </span>
-            </div>
           </div>
-        </article>
-
-        {/* KPI 2: Total Mentions */}
-        <article className="flex h-full flex-col justify-between gap-3 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-          <header className="flex items-center justify-between gap-2">
-            <h2 className="text-[13px] font-medium text-[#64748B] dark:text-[#94A3B8]">Total Mentions</h2>
-            <MessageSquare className="h-4 w-4 text-[#64748B] dark:text-[#94A3B8]" aria-hidden="true" />
-          </header>
-          <div className="flex items-end justify-between gap-3">
-            <div className="flex flex-col gap-1">
-              <span className="text-[36px] font-bold leading-[42px] tracking-[-0.03em] text-[#0F172A] tabular-nums dark:text-[#F8FAFC]">
-                {activeSummary.total_comments.toLocaleString()}
-              </span>
-              <span className="text-[13px] text-[#64748B] dark:text-[#94A3B8]">
-                {selectedPlatform === "all"
-                  ? `Across ${meta.platforms.length} active platform${meta.platforms.length === 1 ? "" : "s"}`
-                  : `Filtered: ${formatPlatformLabel(selectedPlatform)}`}
-              </span>
-            </div>
-            <svg className="h-8 w-16 shrink-0 text-[#64748B] dark:text-[#94A3B8]" viewBox="0 0 80 36" fill="none" aria-hidden="true">
-              <path
-                d="M2 28 L15 24 L28 26 L41 16 L54 19 L67 10 L78 6"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-              <circle cx="78" cy="6" r="2.5" className="fill-[#B10100] dark:fill-red-400" />
-            </svg>
-          </div>
-        </article>
-
-        {/* KPI 3: Positive Sentiment */}
-        <article className="flex h-full flex-col justify-between gap-3 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-          <header className="flex items-center justify-between gap-2">
-            <h2 className="text-[13px] font-medium text-[#64748B] dark:text-[#94A3B8]">Positive Sentiment</h2>
-          </header>
-          <div className="flex flex-col gap-2.5">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[36px] font-bold leading-[42px] tracking-[-0.03em] text-[#0F172A] tabular-nums dark:text-[#F8FAFC]">
-                {positivePercent}%
-              </span>
-              <span className="text-xs font-medium text-[#64748B] tabular-nums dark:text-[#94A3B8]">
-                {activeSummary.positive} comments
-              </span>
-            </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[#F1F5F9] dark:bg-[#1E293B]">
-              <div
-                className="h-full rounded-full bg-[#10B981] transition-all duration-300"
-                style={{ width: `${positivePercent}%` }}
-              />
-            </div>
-          </div>
-        </article>
-
-        {/* KPI 4: Alert Level */}
-        <article className="flex h-full flex-col justify-between gap-3 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-          <header className="flex items-center justify-between gap-2">
-            <h2 className="text-[13px] font-medium text-[#64748B] dark:text-[#94A3B8]">Alert Level</h2>
-            <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${alertBadge.badgeClass}`}>
-              <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
-              {alertBadge.label}
+          <div className="mt-2 flex items-baseline gap-1.5">
+            <span className="text-[28px] font-semibold leading-none tracking-tight text-slate-900 tabular">
+              {healthScore}
             </span>
-          </header>
-          <div className="flex flex-col gap-1">
-            <span className="text-[36px] font-bold leading-[42px] tracking-[-0.03em] text-[#0F172A] dark:text-[#F8FAFC]">
-              {meta.alert_level}
-            </span>
-            <span className="text-[13px] text-[#64748B] tabular-nums dark:text-[#94A3B8]">
-              {negativePercent}% Negative
-              {negativeDelta !== null && (
-                <> ({negativeDelta > 0 ? `+${negativeDelta}%` : `${negativeDelta}%`} vs last run)</>
-              )}
+            <span className="text-xs font-medium text-slate-400 tabular">/ 100</span>
+          </div>
+          <div className="mt-2">
+            <span className={cn("inline-flex rounded-full px-2 py-0.5 text-[11px] font-semibold", healthStatus.badgeClass)}>
+              {healthStatus.label}
             </span>
           </div>
-        </article>
-      </section>
+        </div>
 
-      {/* Row 2: 5:7 Asymmetric Bento (Sentiment Distribution + Active Crisis Feed) */}
-      <section aria-label="Sentiment breakdown and active crisis feed" className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
-        {/* Left Card (5 cols): Sentiment Distribution */}
-        <article className="flex flex-col justify-between gap-5 rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-sm dark:border-[#1E293B] dark:bg-[#111827] lg:col-span-5">
-          <header className="flex items-center justify-between gap-3">
-            <h2 className="text-base font-semibold tracking-[-0.01em] text-[#0F172A] dark:text-[#F8FAFC]">
-              Sentiment Distribution
-            </h2>
+        <StatCard
+          label="Total Mentions"
+          value={activeSummary.total_comments.toLocaleString("id-ID")}
+          icon={MessageSquare}
+          tone="blue"
+          hint={
+            selectedPlatform === "all"
+              ? `Dari ${meta.platforms.length} platform terhubung`
+              : `Filter: ${getPlatformMeta(selectedPlatform).label}`
+          }
+        />
+
+        <StatCard
+          label="Positive"
+          value={<span className="text-emerald-600">{positivePercent}%</span>}
+          icon={TrendingUp}
+          tone="emerald"
+          hint={`${activeSummary.positive.toLocaleString("id-ID")} komentar positif`}
+        >
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${positivePercent}%` }} />
+          </div>
+        </StatCard>
+
+        <StatCard
+          label="Negative"
+          value={<span className="text-red-600">{negativePercent}%</span>}
+          icon={TrendingDown}
+          tone="red"
+          hint={`${activeSummary.negative.toLocaleString("id-ID")} komentar negatif`}
+        >
+          <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-red-500 transition-all" style={{ width: `${negativePercent}%` }} />
+          </div>
+        </StatCard>
+
+        <StatCard
+          label="Alert Level"
+          value={<span className={alertTextColor}>{meta.alert_level}</span>}
+          icon={ShieldAlert}
+          tone={alertTone}
+          hint={alertCaption}
+        />
+      </div>
+
+      {/* Distribution + Active Crisis Feed */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {/* Donut Chart */}
+        <Panel
+          className="lg:col-span-5"
+          title="Sentiment Distribution"
+          description="Proporsi sentimen komentar nyata"
+          icon={PieChart}
+          actions={
             <select
-              aria-label="Filter sentiment by platform"
+              aria-label="Filter platform"
               value={selectedPlatform}
               onChange={(e) => {
                 setSelectedPlatform(e.target.value)
                 setActiveSegment(null)
               }}
-              className="cursor-pointer rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-3 py-1 text-xs font-medium text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#B10100] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#F8FAFC]"
+              className="select-base h-8 text-xs"
             >
-              <option value="all">All Platforms</option>
-              {meta.platforms.map((p) => (
-                <option key={p} value={p.toLowerCase()}>
-                  {formatPlatformLabel(p)}
+              <option value="all">Semua platform</option>
+              {Array.from(new Set(meta.platforms.map((p) => p.toLowerCase()))).map((p) => (
+                <option key={p} value={p}>
+                  {getPlatformMeta(p).label}
                 </option>
               ))}
             </select>
-          </header>
-
-          {/* Thin-ring Interactive SVG Donut */}
-          <div className="flex items-center justify-center py-2">
-            <div className="relative flex h-44 w-44 items-center justify-center">
-              <svg
-                className="h-44 w-44 -rotate-90"
-                viewBox="0 0 160 160"
-                role="img"
-                aria-label={`Sentiment distribution: ${positivePercent}% positive, ${neutralPercent}% neutral, ${negativePercent}% negative`}
-              >
-                {totalCount === 0 ? (
-                  <circle
-                    cx="80"
-                    cy="80"
-                    r="64"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="14"
-                    className="text-[#E2E8F0] dark:text-[#1E293B]"
-                  />
-                ) : (
-                  segments.map((seg) => {
-                    if (seg.count === 0) return null
-                    const isFocused = hoveredSegment === seg.label || activeSegment === seg.label
-                    return (
-                      <circle
-                        key={seg.label}
-                        cx="80"
-                        cy="80"
-                        r="64"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={isFocused ? 17 : 14}
-                        strokeDasharray={`${seg.length} ${circumference}`}
-                        strokeDashoffset={seg.offset}
-                        className={`${seg.strokeClass} cursor-pointer transition-all duration-200`}
-                        onMouseEnter={() => setHoveredSegment(seg.label)}
-                        onMouseLeave={() => setHoveredSegment(null)}
-                        onClick={() => setActiveSegment(activeSegment === seg.label ? null : seg.label)}
-                      />
-                    )
-                  })
-                )}
+          }
+        >
+          <div className="flex flex-col items-center gap-6 sm:flex-row sm:justify-around">
+            <div className="relative shrink-0">
+              <svg width="200" height="200" viewBox="0 0 200 200" className="overflow-visible">
+                {createDonutSegments()}
               </svg>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                {highlightedSegment ? (
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                {displaySegment ? (
                   <>
-                    <span className="text-2xl font-bold text-[#0F172A] tabular-nums dark:text-[#F8FAFC]">
-                      {highlightedSegment.percent}%
+                    <span className={cn("text-3xl font-bold tracking-tight tabular", displaySegment.textClass)}>
+                      {displaySegment.percent}%
                     </span>
-                    <span className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">
-                      {highlightedSegment.label}
-                    </span>
+                    <span className="mt-0.5 text-xs font-medium text-slate-500">{displaySegment.label}</span>
+                    <span className="text-[11px] text-slate-400 tabular">{displaySegment.count} komen</span>
                   </>
                 ) : (
                   <>
-                    <span className="text-2xl font-bold text-[#0F172A] tabular-nums dark:text-[#F8FAFC]">
+                    <span className="text-3xl font-bold tracking-tight text-slate-900 tabular">
                       {activeSummary.total_comments}
                     </span>
-                    <span className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">Total</span>
+                    <span className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                      Total
+                    </span>
                   </>
                 )}
               </div>
             </div>
-          </div>
 
-          {/* Interactive Legend Rows */}
-          <div className="flex flex-col gap-1.5">
-            {segments.map((seg) => {
-              const isFocused = hoveredSegment === seg.label || activeSegment === seg.label
-              return (
-                <button
-                  key={seg.label}
-                  type="button"
-                  onMouseEnter={() => setHoveredSegment(seg.label)}
-                  onMouseLeave={() => setHoveredSegment(null)}
-                  onClick={() => setActiveSegment(activeSegment === seg.label ? null : seg.label)}
-                  className={`flex items-center justify-between rounded-lg px-3 py-2 text-left transition-colors ${
-                    isFocused
-                      ? "bg-[#F1F5F9] dark:bg-[#1E293B]"
-                      : "hover:bg-[#F8FAFC] dark:hover:bg-[#0B0F17]"
-                  }`}
-                >
-                  <span className="flex items-center gap-2.5">
-                    <span className={`h-2.5 w-2.5 rounded-full ${seg.dotClass}`} />
-                    <span className="text-[13px] font-medium text-[#0F172A] dark:text-[#F8FAFC]">{seg.label}</span>
-                  </span>
-                  <span className="flex items-center gap-4 tabular-nums">
-                    <span className="text-[13px] text-[#64748B] dark:text-[#94A3B8]">{seg.count}</span>
-                    <span className="w-10 text-right text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                      {seg.percent}%
-                    </span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        </article>
-
-        {/* Right Card (7 cols): Active Crisis Feed */}
-        <article className="flex flex-col gap-4 rounded-[14px] border border-[#E2E8F0] bg-white p-6 shadow-sm dark:border-[#1E293B] dark:bg-[#111827] lg:col-span-7">
-          <header className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-base font-semibold tracking-[-0.01em] text-[#0F172A] dark:text-[#F8FAFC]">
-                Active Crisis Feed
-              </h2>
-              <span className="rounded-full bg-[#FEF2F2] px-2.5 py-0.5 text-[11px] font-semibold text-[#991B1B] tabular-nums dark:bg-red-950/60 dark:text-red-300">
-                {filteredCrisisFeed.length} Priority
-              </span>
+            <div className="w-full space-y-2 sm:w-44">
+              {segments.map((segment) => {
+                const isActive = hoveredSegment === segment.label || activeSegment === segment.label
+                return (
+                  <button
+                    key={segment.label}
+                    type="button"
+                    className={cn(
+                      "flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left transition-all",
+                      isActive
+                        ? "border-slate-300 bg-slate-50 shadow-sm"
+                        : "border-transparent hover:border-slate-200 hover:bg-slate-50/60"
+                    )}
+                    onMouseEnter={() => setHoveredSegment(segment.label)}
+                    onMouseLeave={() => setHoveredSegment(null)}
+                    onClick={() => setActiveSegment(activeSegment === segment.label ? null : segment.label)}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={cn("h-2.5 w-2.5 rounded-full", segment.dotClass)} />
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800">{segment.label}</p>
+                        <p className="text-[11px] text-slate-400 tabular">{segment.count} komen</p>
+                      </div>
+                    </div>
+                    <span className="text-sm font-semibold text-slate-900 tabular">{segment.percent}%</span>
+                  </button>
+                )
+              })}
             </div>
-            <span className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">Sorted by severity</span>
-          </header>
+          </div>
 
-          <div className="flex max-h-[340px] flex-col gap-3 overflow-y-auto pr-1">
+          <p className="mt-5 text-center text-xs text-slate-400">
+            Klik segmen atau ubah filter platform untuk melihat detail
+          </p>
+        </Panel>
+
+        {/* Active Crisis Feed */}
+        <Panel
+          className="lg:col-span-7"
+          title={
+            <span className="flex items-center gap-2">
+              Active Crisis Feed
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-600 tabular">
+                {filteredCrisisFeed.length}
+              </span>
+            </span>
+          }
+          description="Komentar negatif prioritas yang berpotensi memicu krisis"
+          icon={AlertTriangle}
+          actions={
+            selectedPlatform !== "all" && (
+              <Pill className="bg-brand-50 text-brand-700 ring-brand-200">
+                {getPlatformMeta(selectedPlatform).label}
+              </Pill>
+            )
+          }
+          bodyClassName="p-0"
+        >
+          <div className="scrollbar-thin max-h-[300px] divide-y divide-slate-100 overflow-y-auto">
             {filteredCrisisFeed.length > 0 ? (
               filteredCrisisFeed.slice(0, 6).map((crisis) => {
-                const hasLink = Boolean(crisis.source_url && crisis.source_url !== "#")
+                const hasLink = crisis.source_url && crisis.source_url !== "#"
+                const Wrapper = hasLink ? "a" : "div"
+                const linkProps = hasLink
+                  ? { href: crisis.source_url, target: "_blank", rel: "noopener noreferrer" }
+                  : {}
+
                 return (
-                  <div
+                  <Wrapper
                     key={crisis.id}
-                    className="flex flex-col gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 transition-colors hover:border-[#94A3B8] dark:border-[#1E293B] dark:bg-[#0B0F17] dark:hover:border-slate-600"
+                    {...linkProps}
+                    className={cn(
+                      "group flex gap-3.5 px-5 py-3.5 transition-colors sm:px-6",
+                      hasLink && "cursor-pointer hover:bg-slate-50/80"
+                    )}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full border border-[#E2E8F0] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#0F172A] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]">
+                    <PlatformIcon platform={crisis.platform} badge size="sm" />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="truncate text-sm font-semibold text-slate-900 transition-colors group-hover:text-brand-600">
                           {crisis.title}
-                        </span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${getSeverityBadgeClasses(
-                            crisis.severity
-                          )}`}
-                        >
+                        </h3>
+                        <Pill className={severityPill(crisis.severity)} dot>
                           {crisis.severity}
-                        </span>
+                        </Pill>
                       </div>
-
-                      <div className="flex items-center gap-1.5 text-xs text-[#64748B] tabular-nums dark:text-[#94A3B8]">
-                        <PlatformIcon platform={crisis.platform} />
-                        <span>
-                          {crisis.source} • {crisis.relative_time}
-                        </span>
+                      <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-600">
+                        &ldquo;{crisis.snippet}&rdquo;
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <span className="font-medium text-slate-600">
+                            {getPlatformMeta(crisis.platform).label}
+                          </span>
+                          <span>·</span>
+                          <span className="truncate">{crisis.source}</span>
+                          <span>·</span>
+                          <span className="whitespace-nowrap">{crisis.relative_time}</span>
+                        </div>
+                        {hasLink ? (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 font-medium text-brand-600 opacity-0 transition-opacity group-hover:opacity-100">
+                            Buka <ArrowUpRight className="h-3 w-3" />
+                          </span>
+                        ) : (
+                          <span className="shrink-0 text-[10px] text-slate-400">Tanpa link</span>
+                        )}
                       </div>
                     </div>
-
-                    <p className="line-clamp-2 text-sm italic text-[#0F172A] dark:text-[#E2E8F0]">
-                      &ldquo;{crisis.snippet}&rdquo;
-                    </p>
-
-                    <div className="flex items-center justify-end gap-3 pt-1">
-                      {hasLink && (
-                        <a
-                          href={crisis.source_url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-xs font-medium text-[#64748B] transition-colors hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-white"
-                        >
-                          View Source
-                          <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-                        </a>
-                      )}
-                      {onReplyToCrisis && (
-                        <button
-                          type="button"
-                          onClick={() => onReplyToCrisis(crisis)}
-                          className="inline-flex items-center rounded-md border border-[#E2E8F0] bg-white px-3 py-1 text-xs font-medium text-[#0F172A] transition-colors hover:border-[#B10100] hover:text-[#B10100] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC] dark:hover:border-red-400 dark:hover:text-red-300"
-                        >
-                          Reply
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  </Wrapper>
                 )
               })
             ) : (
-              <div className="flex flex-col items-center justify-center rounded-[10px] border border-dashed border-[#E2E8F0] py-12 text-center dark:border-[#1E293B]">
-                <ShieldAlert className="mb-2 h-8 w-8 text-[#94A3B8]" aria-hidden="true" />
-                <p className="text-sm font-medium text-[#64748B] dark:text-[#94A3B8]">
-                  Tidak ada crisis aktif pada filter ini.
-                </p>
-              </div>
+              <EmptyState
+                icon={CheckCircle2}
+                title="Tidak ada crisis aktif"
+                description="Semua sentimen pada filter saat ini berada dalam kondisi aman."
+              />
             )}
           </div>
-        </article>
-      </section>
+        </Panel>
+      </div>
     </div>
   )
 }

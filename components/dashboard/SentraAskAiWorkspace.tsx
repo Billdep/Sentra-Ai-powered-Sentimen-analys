@@ -1,5 +1,5 @@
 /**
- * Ask SENTRA AI & Closed-Loop Action Tracker Workspace (Stitch Screen 3)
+ * Ask SENTRA AI & Closed-Loop Action Tracker Workspace
  * Left 7 cols: Context-aware AI chat with Structured Response Cards (Grounded Evidence + Next Steps + Action Footer)
  * Right 5 cols: Before vs After Impact highlight card + Active Action Plan checklist + Completed Plan card
  */
@@ -42,15 +42,16 @@ interface Props {
   brandIndustry?: string
   data: SentraApiResponse
   runsCount: number
+  previousNegativeCount?: number | null
   initialPrompt?: string | null
   onClearInitialPrompt?: () => void
   onReAnalyze?: () => void
 }
 
 const QUICK_PROMPTS = [
-  "Why did complaints spike?",
-  "What should I fix this week?",
-  "Draft reply for top complaint",
+  "Kenapa keluhan muncul?",
+  "Apa prioritas perbaikan minggu ini?",
+  "Buatkan draf balasan untuk keluhan utama",
 ]
 
 function buildStructuredInsight(brandName: string, data: SentraApiResponse): StructuredAiCard {
@@ -61,26 +62,26 @@ function buildStructuredInsight(brandName: string, data: SentraApiResponse): Str
   const platformsLabel =
     data.meta.platforms.length > 0
       ? data.meta.platforms.map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" & ")
-      : "connected platforms"
+      : "platform terhubung"
 
   return {
-    summary: `${topIssue} complaints are the primary driver of negative sentiment for ${brandName} across ${platformsLabel}. Prioritizing rapid operational fixes and empathetic customer outreach will stabilize sentiment before further escalation.`,
+    summary: `Isu "${topIssue}" menjadi perhatian utama untuk ${brandName} di ${platformsLabel}. Memprioritaskan perbaikan operasional dan respons empatik akan menjaga sentimen tetap stabil.`,
     evidence: [
       {
-        label: `${topIssue} complaint cluster`,
-        badge: `${topMentions} mentions on ${platformsLabel}`,
+        label: `Klaster isu ${topIssue}`,
+        badge: `${topMentions} mentions (${platformsLabel})`,
         tone: "neutral",
       },
       {
-        label: "Overall negative sentiment share",
-        badge: `Negative rate at ${negPct}%`,
-        tone: "negative",
+        label: "Proporsi sentimen negatif",
+        badge: `Negatif ${negPct}% (${data.summary.negative} komen)`,
+        tone: negPct >= 20 ? "negative" : "neutral",
       },
     ],
     steps: [
-      `Audit root causes behind "${topIssue}" with store & CS leads today.`,
-      `Publish an empathetic Bahasa Indonesia response template for flagged reviews.`,
-      `Track sentiment shift after operational fixes using SENTRA Re-Analyze.`,
+      `Audit akar masalah "${topIssue}" bersama tim operasional/CS hari ini.`,
+      `Siapkan template balasan empatik Bahasa Indonesia untuk komentar yang masuk feed krisis.`,
+      `Pantau pergeseran skor sentimen setelah perbaikan dengan tombol Re-Analyze.`,
     ],
   }
 }
@@ -89,6 +90,7 @@ export function SentraAskAiWorkspace({
   brandName,
   data,
   runsCount,
+  previousNegativeCount = null,
   initialPrompt,
   onClearInitialPrompt,
   onReAnalyze,
@@ -101,7 +103,7 @@ export function SentraAskAiWorkspace({
     {
       id: "initial-user",
       role: "user",
-      content: `Why did ${topIssue} complaints appear in our latest run, and what should ${brandName} prioritize this week?`,
+      content: `Kenapa keluhan ${topIssue} muncul pada sesi analisis terbaru, dan apa prioritas perbaikan ${brandName} minggu ini?`,
     },
     {
       id: "initial-ai",
@@ -116,7 +118,7 @@ export function SentraAskAiWorkspace({
   const [savedNotice, setSavedNotice] = useState<string | null>(null)
   const endRef = useRef<HTMLDivElement>(null)
 
-  // Active Action Plan checklist persisted in localStorage
+  // Active Action Plan checklist persisted in localStorage per brand
   const storageKey = `sentra_action_plan_v2_${brandName.toLowerCase().replace(/\s+/g, "_")}`
   const [tasks, setTasks] = useState<ActionTask[]>([])
   const [newTaskText, setNewTaskText] = useState("")
@@ -138,12 +140,12 @@ export function SentraAskAiWorkspace({
 
     const insight = buildStructuredInsight(brandName, data)
     setTasks([
-      { id: "t-1", text: insight.steps[0], done: true },
-      { id: "t-2", text: insight.steps[1], done: true },
+      { id: "t-1", text: insight.steps[0], done: false },
+      { id: "t-2", text: insight.steps[1], done: false },
       { id: "t-3", text: insight.steps[2], done: false },
       {
         id: "t-4",
-        text: `Follow up flagged ${topIssue} reviewers with proactive recovery message`,
+        text: `Tindak lanjuti ulasan terkait ${topIssue} dengan balasan resmi`,
         done: false,
       },
     ])
@@ -188,7 +190,7 @@ export function SentraAskAiWorkspace({
           message: trimmed,
           conversation_id: conversationId,
           context_run_id: data.run_id,
-          entry_context: "dashboard",
+          entry_context: "action_plan",
           focus_issue: topIssue,
         }),
       })
@@ -196,7 +198,35 @@ export function SentraAskAiWorkspace({
       if (res.ok) {
         const result = await res.json()
         if (result.conversation_id) setConversationId(result.conversation_id)
-        const replyText = result.reply || result.response || result.message
+        const replyText = result.answer || result.reply || result.response || result.message
+        const evidenceList = Array.isArray(result.evidence) ? result.evidence : []
+        const recList = Array.isArray(result.recommendations) ? result.recommendations : []
+        const planItems = Array.isArray(result.suggested_action_plan?.items)
+          ? result.suggested_action_plan.items
+          : []
+        const stepsList = planItems.length > 0 ? planItems : recList
+
+        if (replyText && (evidenceList.length > 0 || stepsList.length > 0)) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a-${Date.now()}`,
+              role: "assistant",
+              content: "",
+              structured: {
+                summary: replyText,
+                evidence: evidenceList.map((ev: string, i: number) => ({
+                  label: ev,
+                  badge: `Bukti #${i + 1}`,
+                  tone: "neutral" as const,
+                })),
+                steps: stepsList,
+              },
+            },
+          ])
+          return
+        }
+
         if (replyText) {
           setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: "assistant", content: replyText }])
           return
@@ -252,7 +282,7 @@ export function SentraAskAiWorkspace({
     if (additions.length > 0) {
       setTasks((prev) => [...prev, ...additions])
     }
-    setSavedNotice("Added recommended steps to Action Plan.")
+    setSavedNotice("Langkah rekomendasi berhasil ditambahkan ke Action Plan.")
     setTimeout(() => setSavedNotice(null), 2500)
   }
 
@@ -283,25 +313,29 @@ export function SentraAskAiWorkspace({
   const progressPct = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0
 
   const currentNeg = data.summary.negative
-  const baselineNeg = Math.max(currentNeg + 5, Math.round(currentNeg * 1.6))
-  const dropPct = baselineNeg > 0 ? Math.round(((baselineNeg - currentNeg) / baselineNeg) * 100) : 0
+  const hasPreviousRun = previousNegativeCount !== null && previousNegativeCount !== undefined
+  const baselineNeg = hasPreviousRun ? previousNegativeCount : currentNeg
+  const diffNeg = baselineNeg - currentNeg
+  const dropPct =
+    hasPreviousRun && baselineNeg > 0 ? Math.round((diffNeg / baselineNeg) * 100) : 0
+  const isImproved = hasPreviousRun && diffNeg >= 0
 
   return (
     <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-12">
       {/* 1. Left Column (7 cols): Ask SENTRA AI Chat Workspace */}
       <section
         aria-label="Ask SENTRA AI Chat Workspace"
-        className="flex min-h-[620px] flex-col justify-between overflow-hidden rounded-[14px] border border-[#E2E8F0] bg-white shadow-sm dark:border-[#1E293B] dark:bg-[#111827] lg:col-span-7"
+        className="panel flex min-h-[600px] flex-col justify-between overflow-hidden lg:col-span-7"
       >
         {/* Chat Header */}
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E2E8F0] px-6 py-4 dark:border-[#1E293B]">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FEF2F2] px-3 py-1 text-xs font-medium text-[#B10100] dark:bg-red-950/60 dark:text-red-300">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-50 px-3 py-1 text-xs font-medium text-brand-700 ring-1 ring-inset ring-brand-200">
               <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Ask SENTRA AI</span>
             </span>
-            <span className="rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-3 py-1 text-[11px] font-semibold text-[#38485D] tabular-nums dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]">
-              Context: {brandName} • Run #{Math.max(runsCount, 1)} • {topIssue}
+            <span className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-semibold text-slate-600 tabular">
+              Konteks: {brandName} · Sesi #{Math.max(runsCount, 1)} · {topIssue}
             </span>
           </div>
 
@@ -309,18 +343,18 @@ export function SentraAskAiWorkspace({
             <button
               type="button"
               onClick={handleNewChat}
-              aria-label="New Chat"
-              title="New Chat"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-white"
+              aria-label="Chat Baru"
+              title="Chat Baru"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
             >
               <Plus className="h-4 w-4" aria-hidden="true" />
             </button>
             <button
               type="button"
               onClick={handleNewChat}
-              aria-label="Reset Conversation"
-              title="Reset Conversation"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:border-[#334155] dark:bg-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-white"
+              aria-label="Reset Percakapan"
+              title="Reset Percakapan"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 transition-colors hover:bg-slate-50 hover:text-slate-900"
             >
               <History className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -328,15 +362,15 @@ export function SentraAskAiWorkspace({
         </header>
 
         {/* Quick Prompts + Conversation Stream */}
-        <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-6">
+        <div className="scrollbar-thin flex flex-1 flex-col gap-5 overflow-y-auto p-6">
           {/* Quick Prompt Chips */}
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Suggested quick prompts">
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Pertanyaan cepat">
             {QUICK_PROMPTS.map((chip) => (
               <button
                 key={chip}
                 type="button"
                 onClick={() => void sendMessage(chip)}
-                className="rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-3 py-1 text-xs font-medium text-[#38485D] transition-colors hover:border-[#B10100] hover:text-[#B10100] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8] dark:hover:border-red-400 dark:hover:text-red-300"
+                className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600 transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
               >
                 {chip}
               </button>
@@ -344,7 +378,7 @@ export function SentraAskAiWorkspace({
           </div>
 
           {savedNotice && (
-            <div className="rounded-lg border border-emerald-200 bg-[#ECFDF5] px-3.5 py-2 text-xs font-medium text-[#065F46] dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300">
+            <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-medium text-emerald-800">
               {savedNotice}
             </div>
           )}
@@ -353,106 +387,108 @@ export function SentraAskAiWorkspace({
           {messages.map((msg) =>
             msg.role === "user" ? (
               <div key={msg.id} className="flex justify-end">
-                <div className="max-w-md rounded-[14px] border border-[#FFDAD4] bg-[#FEF2F2] px-4 py-3 text-[#0F172A] dark:border-red-900 dark:bg-red-950/50 dark:text-[#F8FAFC]">
-                  <p className="text-sm leading-[21px]">{msg.content}</p>
+                <div className="max-w-md rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-slate-900">
+                  <p className="text-sm leading-relaxed">{msg.content}</p>
                 </div>
               </div>
             ) : msg.structured ? (
               <article
                 key={msg.id}
-                className="flex flex-col gap-4 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#0B0F17]"
+                className="flex flex-col gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
               >
-                <p className="text-sm leading-[21px] text-[#0F172A] dark:text-[#F8FAFC]">{msg.structured.summary}</p>
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{msg.structured.summary}</p>
 
                 {/* Grounded Evidence Box */}
-                <div className="flex flex-col gap-2 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] p-4 dark:border-[#1E293B] dark:bg-[#111827]">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#94A3B8]">
-                    Grounded Evidence
-                  </span>
-                  <div className="flex flex-col gap-2">
-                    {msg.structured.evidence.map((ev) => (
-                      <div key={ev.label} className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[13px] text-[#0F172A] dark:text-[#F8FAFC]">{ev.label}</span>
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
-                            ev.tone === "negative"
-                              ? "bg-[#FEF2F2] text-[#991B1B] dark:bg-red-950/60 dark:text-red-300"
-                              : "bg-[#F1F5F9] text-[#38485D] dark:bg-[#1E293B] dark:text-[#94A3B8]"
-                          }`}
-                        >
-                          {ev.badge}
-                        </span>
-                      </div>
-                    ))}
+                {msg.structured.evidence.length > 0 && (
+                  <div className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Bukti Data Nyata
+                    </span>
+                    <div className="flex flex-col gap-2">
+                      {msg.structured.evidence.map((ev, idx) => (
+                        <div key={`${ev.label}-${idx}`} className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[13px] text-slate-800">{ev.label}</span>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold tabular ${
+                              ev.tone === "negative"
+                                ? "bg-red-50 text-red-700"
+                                : "bg-slate-200/70 text-slate-700"
+                            }`}
+                          >
+                            {ev.badge}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </div>
+                )}
 
                 {/* Numbered Recommended Next Steps */}
-                <div className="flex flex-col gap-2">
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-[#64748B] dark:text-[#94A3B8]">
-                    Recommended Next Steps
-                  </span>
-                  <ol className="flex flex-col gap-2">
-                    {msg.structured.steps.map((stepText, idx) => (
-                      <li key={stepText} className="flex items-start gap-2.5">
-                        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#F1F5F9] text-[11px] font-semibold text-[#38485D] tabular-nums dark:bg-[#1E293B] dark:text-[#F8FAFC]">
-                          {idx + 1}
-                        </span>
-                        <span className="text-[13px] leading-[19px] text-[#0F172A] dark:text-[#E2E8F0]">
-                          {stepText}
-                        </span>
-                      </li>
-                    ))}
-                  </ol>
-                </div>
+                {msg.structured.steps.length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                      Rekomendasi Langkah Berikutnya
+                    </span>
+                    <ol className="flex flex-col gap-2">
+                      {msg.structured.steps.map((stepText, idx) => (
+                        <li key={`${stepText}-${idx}`} className="flex items-start gap-2.5">
+                          <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700 tabular">
+                            {idx + 1}
+                          </span>
+                          <span className="text-[13px] leading-relaxed text-slate-800">{stepText}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
 
                 {/* Action Footer Bar */}
-                <footer className="flex flex-wrap items-center gap-2 border-t border-[#E2E8F0] pt-3 dark:border-[#1E293B]">
-                  <button
-                    type="button"
-                    onClick={() => handleSaveStepsToPlan(msg.structured!.steps)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#B10100] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#510100] dark:bg-[#C81E1E]"
-                  >
-                    Save as Action Plan
-                  </button>
+                <footer className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                  {msg.structured.steps.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveStepsToPlan(msg.structured!.steps)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-brand-700"
+                    >
+                      Simpan ke Action Plan
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() =>
                       handleCopyText(
                         msg.id,
-                        `${msg.structured!.summary}\n\nNext Steps:\n${msg.structured!.steps
+                        `${msg.structured!.summary}\n\nLangkah:\n${msg.structured!.steps
                           .map((s, i) => `${i + 1}. ${s}`)
                           .join("\n")}`
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC] dark:hover:bg-[#1E293B]"
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
                   >
-                    {copiedId === msg.id ? "Copied" : "Copy Answer"}
+                    {copiedId === msg.id ? "Tersalin" : "Salin Jawaban"}
                   </button>
                   <button
                     type="button"
-                    onClick={() => void sendMessage("Draft reply for top complaint")}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC] dark:hover:bg-[#1E293B]"
+                    onClick={() => void sendMessage("Buatkan draf balasan untuk keluhan utama")}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-50"
                   >
-                    Generate Customer Reply
+                    Buat Draf Balasan
                   </button>
                 </footer>
               </article>
             ) : (
               <article
                 key={msg.id}
-                className="flex flex-col gap-3 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#0B0F17]"
+                className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-xs"
               >
-                <p className="whitespace-pre-wrap text-sm leading-[21px] text-[#0F172A] dark:text-[#F8FAFC]">
-                  {msg.content}
-                </p>
-                <footer className="flex items-center gap-2 border-t border-[#E2E8F0] pt-3 dark:border-[#1E293B]">
+                <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-800">{msg.content}</p>
+                <footer className="flex items-center gap-2 border-t border-slate-100 pt-3">
                   <button
                     type="button"
                     onClick={() => handleCopyText(msg.id, msg.content)}
-                    className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-1 text-xs font-medium text-[#0F172A] hover:bg-[#F1F5F9] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC]"
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
                   >
-                    {copiedId === msg.id ? "Copied" : "Copy Answer"}
+                    {copiedId === msg.id ? "Tersalin" : "Salin Jawaban"}
                   </button>
                 </footer>
               </article>
@@ -460,33 +496,33 @@ export function SentraAskAiWorkspace({
           )}
 
           {sending && (
-            <div className="flex items-center gap-2 text-xs text-[#64748B] dark:text-[#94A3B8]">
-              <Loader2 className="h-4 w-4 animate-spin text-[#B10100]" />
-              <span>SENTRA AI is analyzing run context...</span>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-brand-600" />
+              <span>SENTRA AI sedang menganalisis konteks data...</span>
             </div>
           )}
           <div ref={endRef} />
         </div>
 
         {/* Bottom Sticky Pill Chat Composer */}
-        <div className="border-t border-[#E2E8F0] bg-white px-6 py-4 dark:border-[#1E293B] dark:bg-[#111827]">
+        <div className="border-t border-slate-100 bg-white px-6 py-4">
           <form
             onSubmit={handleSubmit}
-            className="flex items-center gap-2 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] py-1 pl-4 pr-1.5 focus-within:border-[#B10100] focus-within:ring-2 focus-within:ring-[#B10100]/25 dark:border-[#334155] dark:bg-[#0B0F17]"
+            className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-4 pr-1.5 focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500/20"
           >
             <input
               type="text"
               value={inputValue}
               onChange={(e) => setInputValue(e.target.value)}
-              placeholder="Ask anything about your customer feedback..."
-              aria-label="Ask anything about your customer feedback"
-              className="flex-1 border-none bg-transparent py-2 text-sm text-[#0F172A] placeholder:text-[#64748B] focus:outline-none dark:text-[#F8FAFC] dark:placeholder:text-[#94A3B8]"
+              placeholder="Tanyakan apa saja tentang sentimen & keluhan pelanggan..."
+              aria-label="Tanyakan apa saja tentang sentimen pelanggan"
+              className="flex-1 border-none bg-transparent py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none"
             />
             <button
               type="submit"
               disabled={sending || !inputValue.trim()}
-              aria-label="Send message"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#B10100] text-white transition-colors hover:bg-[#510100] disabled:opacity-50 dark:bg-[#C81E1E]"
+              aria-label="Kirim pesan"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600 text-white transition-colors hover:bg-brand-700 disabled:opacity-50"
             >
               <Send className="h-4 w-4" aria-hidden="true" />
             </button>
@@ -498,71 +534,99 @@ export function SentraAskAiWorkspace({
       <section aria-label="Closed-Loop Action Tracker" className="flex flex-col gap-4 lg:col-span-5">
         {/* Header */}
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-lg font-semibold tracking-[-0.015em] text-[#0F172A] dark:text-[#F8FAFC]">
-            Action Plans
-          </h2>
+          <h2 className="text-lg font-semibold tracking-tight text-slate-900">Action Plans</h2>
           <button
             type="button"
             onClick={() => setShowAddTask((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-lg border border-[#B10100] bg-white px-3 py-1.5 text-xs font-medium text-[#B10100] transition-colors hover:bg-[#FEF2F2] dark:border-red-400 dark:bg-[#111827] dark:text-red-300 dark:hover:bg-red-950/50"
+            className="inline-flex items-center gap-1 rounded-lg border border-brand-600 bg-white px-3 py-1.5 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-50"
           >
-            <span>+ Add Task</span>
+            <span>+ Tambah Tugas</span>
           </button>
         </div>
 
         {/* Top Highlight Card: Before vs After Impact */}
-        <article className="flex flex-col gap-3 rounded-[14px] border border-[#10B981] bg-[#ECFDF5] p-5 shadow-sm dark:border-emerald-700 dark:bg-emerald-950/40">
+        <article
+          className={`flex flex-col gap-3 rounded-xl border p-5 shadow-xs ${
+            isImproved || !hasPreviousRun
+              ? "border-emerald-200 bg-emerald-50/70"
+              : "border-amber-200 bg-amber-50/70"
+          }`}
+        >
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-[#065F46] dark:text-emerald-300">
+            <span
+              className={`text-[11px] font-semibold uppercase tracking-wide ${
+                isImproved || !hasPreviousRun ? "text-emerald-800" : "text-amber-800"
+              }`}
+            >
               Before vs After Impact
             </span>
-            <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#065F46] tabular-nums dark:bg-emerald-900/80 dark:text-emerald-200">
-              -{dropPct}%
+            <span
+              className={`rounded-full bg-white px-2.5 py-0.5 text-[11px] font-semibold tabular ${
+                isImproved || !hasPreviousRun ? "text-emerald-700" : "text-amber-700"
+              }`}
+            >
+              {hasPreviousRun ? (diffNeg >= 0 ? `-${dropPct}%` : `+${Math.abs(dropPct)}%`) : "Baseline #1"}
             </span>
           </div>
-          <p className="text-sm font-semibold text-[#065F46] tabular-nums dark:text-emerald-200">
-            {topIssue}: {baselineNeg} → {currentNeg} mentions (-{dropPct}%)
+          <p
+            className={`text-sm font-semibold tabular ${
+              isImproved || !hasPreviousRun ? "text-emerald-900" : "text-amber-900"
+            }`}
+          >
+            {hasPreviousRun
+              ? `${topIssue}: ${baselineNeg} → ${currentNeg} komentar negatif`
+              : `${topIssue}: ${currentNeg} komentar negatif (sesi awal)`}
           </p>
           <div className="flex flex-col gap-1.5">
-            <div className="h-2 w-full overflow-hidden rounded-full bg-white dark:bg-emerald-950">
-              <div className="h-full rounded-full bg-[#64748B]" style={{ width: "100%" }} />
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white">
+              <div className="h-full rounded-full bg-slate-400" style={{ width: "100%" }} />
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-white dark:bg-emerald-950">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-white">
               <div
-                className="h-full rounded-full bg-[#10B981]"
-                style={{ width: `${Math.max(15, 100 - dropPct)}%` }}
+                className={`h-full rounded-full ${isImproved || !hasPreviousRun ? "bg-emerald-500" : "bg-amber-500"}`}
+                style={{
+                  width: hasPreviousRun
+                    ? `${Math.max(15, Math.min(100, baselineNeg > 0 ? Math.round((currentNeg / baselineNeg) * 100) : 100))}%`
+                    : "100%",
+                }}
               />
             </div>
           </div>
-          <span className="text-xs font-medium text-[#065F46] dark:text-emerald-300">
-            Measured across latest SENTRA re-analysis
+          <span
+            className={`text-xs font-medium ${
+              isImproved || !hasPreviousRun ? "text-emerald-800" : "text-amber-800"
+            }`}
+          >
+            {hasPreviousRun
+              ? "Diukur dari perbandingan sesi analisis sebelumnya di SQLite"
+              : "Lakukan Re-Analyze setelah perbaikan untuk melihat perubahan"}
           </span>
         </article>
 
         {/* Active Action Plan Card */}
-        <article className="flex flex-col gap-4 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
+        <article className="panel flex flex-col gap-4 p-5">
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="rounded-full bg-[#FEF2F2] px-2.5 py-0.5 text-[11px] font-semibold text-[#991B1B] dark:bg-red-950/60 dark:text-red-300">
+              <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-semibold text-red-700">
                 High Priority
               </span>
-              <span className="rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#38485D] dark:bg-[#1E293B] dark:text-[#94A3B8]">
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
                 {topIssue}
               </span>
             </div>
-            <h3 className="text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-              Resolve {topIssue} &amp; Improve Customer Response
+            <h3 className="text-base font-semibold text-slate-900">
+              Selesaikan {topIssue} &amp; Tingkatkan Respons Pelanggan
             </h3>
           </div>
 
           {/* Progress Bar */}
           <div className="flex flex-col gap-1.5">
-            <span className="text-xs font-medium text-[#64748B] tabular-nums dark:text-[#94A3B8]">
-              {completedTasks} of {totalTasks} completed • {progressPct}%
+            <span className="text-xs font-medium text-slate-500 tabular">
+              {completedTasks} dari {totalTasks} selesai · {progressPct}%
             </span>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[#F1F5F9] dark:bg-[#1E293B]">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
               <div
-                className="h-full rounded-full bg-[#B10100] transition-all duration-200 dark:bg-[#E23121]"
+                className="h-full rounded-full bg-brand-600 transition-all duration-200"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
@@ -574,14 +638,14 @@ export function SentraAskAiWorkspace({
                 type="text"
                 value={newTaskText}
                 onChange={(e) => setNewTaskText(e.target.value)}
-                placeholder="Write next operational task..."
-                className="flex-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A] focus:border-[#B10100] focus:outline-none dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#F8FAFC]"
+                placeholder="Tulis tugas perbaikan baru..."
+                className="flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-900 focus:border-brand-500 focus:outline-none"
               />
               <button
                 type="submit"
-                className="rounded-lg bg-[#B10100] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#510100]"
+                className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-brand-700"
               >
-                Save
+                Simpan
               </button>
             </form>
           )}
@@ -595,14 +659,12 @@ export function SentraAskAiWorkspace({
                   type="checkbox"
                   checked={task.done}
                   onChange={() => toggleTask(task.id)}
-                  className="mt-0.5 h-4 w-4 cursor-pointer rounded border-[#CBD5E1] accent-[#B10100]"
+                  className="mt-0.5 h-4 w-4 cursor-pointer rounded border-slate-300 accent-brand-600"
                 />
                 <label
                   htmlFor={task.id}
-                  className={`cursor-pointer text-[13px] leading-[19px] ${
-                    task.done
-                      ? "text-[#64748B] line-through dark:text-[#94A3B8]"
-                      : "text-[#0F172A] dark:text-[#F8FAFC]"
+                  className={`cursor-pointer text-[13px] leading-relaxed ${
+                    task.done ? "text-slate-400 line-through" : "text-slate-800"
                   }`}
                 >
                   {task.text}
@@ -611,35 +673,35 @@ export function SentraAskAiWorkspace({
             ))}
           </ul>
 
-          <footer className="flex items-center justify-between border-t border-[#E2E8F0] pt-3 dark:border-[#1E293B]">
+          <footer className="flex items-center justify-between border-t border-slate-100 pt-3">
             <button
               type="button"
               onClick={onReAnalyze}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#B10100] transition-colors hover:text-[#510100] dark:text-red-400 dark:hover:text-red-300"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 transition-colors hover:text-brand-700"
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Re-Analyze to Measure Impact</span>
+              <span>Re-Analyze untuk Ukur Dampak</span>
             </button>
           </footer>
         </article>
 
         {/* Completed Action Plan Compact Card */}
-        <article className="flex items-center justify-between gap-3 rounded-[14px] border border-[#E2E8F0] bg-white p-4 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
+        <article className="panel flex items-center justify-between gap-3 p-4">
           <div className="flex flex-col gap-1">
             <div className="flex items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-300">
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
                 <Check className="h-3 w-3" aria-hidden="true" />
-                Completed
+                Progres Tugas
               </span>
-              <span className="text-xs text-[#64748B] tabular-nums dark:text-[#94A3B8]">
-                {completedTasks} of {totalTasks}
+              <span className="text-xs text-slate-500 tabular">
+                {completedTasks} dari {totalTasks}
               </span>
             </div>
-            <h3 className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-              Initial Baseline Monitoring &amp; Source Audit
+            <h3 className="text-[13px] font-semibold text-slate-900">
+              Monitoring Awal &amp; Audit Sumber Komentar
             </h3>
           </div>
-          <ChevronRight className="h-4 w-4 shrink-0 text-[#64748B] dark:text-[#94A3B8]" aria-hidden="true" />
+          <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
         </article>
       </section>
     </div>

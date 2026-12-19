@@ -143,6 +143,7 @@ export interface SentraAlertLog {
 // Complete API response
 export interface SentraApiResponse {
   run_id?: number
+  health_score?: number
   meta: SentraMeta
   summary: SentraSummary
   distribution_by_sentiment: SentraSentimentBucket[]

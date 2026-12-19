@@ -1,688 +1,732 @@
 "use client"
 
-import { useEffect, useId, useRef, useState, type CSSProperties } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
-import { useRouter } from "next/navigation"
 import {
-  AlertTriangle,
-  ArrowRight,
-  Check,
-  Clock,
-  Eye,
   Menu,
-  MessageCircle,
-  Play,
   X,
+  Check,
+  ArrowRight,
+  Radar,
+  Languages,
+  BellRing,
+  Sparkles,
+  Activity,
+  ShieldAlert,
+  MessageSquareReply,
+  FileBarChart,
+  SlidersHorizontal,
+  Clock,
+  EyeOff,
+  Megaphone,
+  Building2,
+  Landmark,
+  Star,
+  Briefcase,
+  Link2,
+  Cpu,
+  Send,
+  TrendingDown,
 } from "lucide-react"
-import { ThemeToggle } from "@/components/theme-toggle"
-import { PlatformIcon } from "@/components/dashboard/PlatformIcon"
-import { Reveal } from "@/components/home/reveal"
-import { ContactModal } from "@/components/home/contact-modal"
+import { Button } from "@/components/ui/button"
+import { SentraLogo } from "@/components/brand/logo"
+import { PlatformIcon } from "@/components/brand/platform-icon"
+import { cn } from "@/lib/utils"
+
+const NAV_LINKS = [
+  { href: "#features", label: "Features" },
+  { href: "#how-it-works", label: "How it works" },
+  { href: "#pricing", label: "Pricing" },
+  { href: "#about", label: "About" },
+]
+
+const PROBLEMS = [
+  {
+    icon: Clock,
+    title: "Too late to respond",
+    desc: "By the time you notice the crisis, it has already spread across multiple platforms and gained momentum.",
+  },
+  {
+    icon: EyeOff,
+    title: "Rising issues go unseen",
+    desc: "Small complaints escalate quickly. SENTRA identifies these patterns before they become a crisis.",
+  },
+  {
+    icon: Megaphone,
+    title: "Miscommunication worsens impact",
+    desc: "Without proper context, a response can make things worse. We give your team the full picture first.",
+  },
+]
 
 const FEATURES = [
   {
-    title: "Multi-Platform Real Scraping",
-    description:
-      "Direct ingestion from YouTube, Google Maps, Instagram, and X with zero synthetic or dummy data.",
+    icon: Radar,
+    title: "Multi-platform monitoring",
+    desc: "Track real conversations across YouTube, Instagram, X and Google Maps reviews from one place.",
   },
   {
-    title: "Negative Spike Detection",
-    description:
-      "Automated anomaly detection flags sudden surges in negative velocity across outlets and channels.",
+    icon: Activity,
+    title: "Spike detection",
+    desc: "Compare every analysis session and get notified when negative sentiment suddenly climbs.",
   },
   {
-    title: "8-Category Crisis Classification",
-    description:
-      "Hybrid SVM+LLM sorts comments into Service, Delivery, Product Quality, Pricing, and 4 other buckets.",
+    icon: ShieldAlert,
+    title: "Crisis classification",
+    desc: "Automatically clusters complaints into issues — delivery, service, product quality and more.",
   },
   {
-    title: "Context-Aware AI Assistant & Replies",
-    description:
-      "Draft Empathetic, Formal, or Friendly Bahasa Indonesia customer responses grounded in run evidence.",
+    icon: MessageSquareReply,
+    title: "AI response drafts",
+    desc: "Context-aware official replies and PR strategy grounded in your brand values and positioning.",
   },
   {
-    title: "Before/After Action Tracker",
-    description:
-      "Turn AI recommendations into checklists and verify complaint drops on your next re-analysis run.",
+    icon: FileBarChart,
+    title: "Report exports",
+    desc: "One-click CSV, PDF and text reports ready for stakeholders and documentation.",
   },
   {
-    title: "Instant WhatsApp/Email Alerts",
-    description:
-      "Route High-severity PR alerts directly to brand leads and store managers the moment a spike hits.",
+    icon: SlidersHorizontal,
+    title: "Alert thresholds",
+    desc: "Set your own negative-sentiment threshold and route alerts to Webhook, WhatsApp or Email.",
   },
-] as const
+]
 
-const TARGET_USERS = [
+const STEPS = [
   {
-    title: "Consumer Brands & UMKM",
-    description: "Monitor F&B outlets, retail chains, and D2C launches.",
+    icon: Link2,
+    title: "Connect your sources",
+    desc: "Add your brand profile and paste links to the YouTube videos, Instagram posts, X accounts or Maps listings you care about.",
   },
   {
-    title: "PR Agencies",
-    description: "Deliver executive sentiment reports and crisis playbooks for clients.",
+    icon: Cpu,
+    title: "AI analyzes sentiment",
+    desc: "Choose Hybrid (SVM + LLM), IndoBERT or local SVM. Comments are cleaned and classified in Bahasa Indonesia.",
   },
   {
-    title: "Public Figures",
-    description: "Track audience reception across YouTube, Instagram, and X threads.",
+    icon: Send,
+    title: "Respond with confidence",
+    desc: "Review crisis clusters, get AI-drafted responses and push alerts to your team before issues escalate.",
   },
-  {
-    title: "Government & Institutions",
-    description: "Measure public service feedback with transparent audit trails.",
-  },
-] as const
+]
 
-const PRICING = [
+const AUDIENCES = [
+  { icon: Building2, title: "Consumer Brands", desc: "Protect brand reputation from emerging crises." },
+  { icon: Landmark, title: "Government", desc: "Monitor public sentiment and emerging issues." },
+  { icon: Star, title: "Public Figures", desc: "Stay ahead of trending conversations about you." },
+  { icon: Briefcase, title: "PR Consultants", desc: "Offer cutting-edge crisis detection to clients." },
+]
+
+const PLANS = [
   {
     name: "Lite",
-    price: "IDR 1.5M",
-    modalValue: "Lite (IDR 1.5M / month)",
-    cta: "Choose Lite",
-    featured: false,
-    action: "setup" as const,
-    features: ["1 Brand • Up to 3 real sources", "Local SVM & IndoBERT engine", "Email spike alerts"],
+    price: "1.5M",
+    desc: "For small teams starting to listen.",
+    features: ["1 keyword group", "1 platform", "Weekly alerts", "Basic AI summaries"],
+    highlighted: false,
   },
   {
     name: "Pro",
-    price: "IDR 5M",
-    modalValue: "Pro (IDR 5M / month)",
-    cta: "Start Pro Trial",
-    featured: true,
-    action: "setup" as const,
-    features: [
-      "5 Brands • Unlimited real sources",
-      "Hybrid SVM+LLM & Ask SENTRA AI",
-      "WhatsApp & Email instant alerts",
-    ],
+    price: "5M",
+    desc: "For brands that need to react in real time.",
+    features: ["All platforms", "Real-time WhatsApp / Email alerts", "AI summary & suggested replies", "Monthly crisis report"],
+    highlighted: true,
   },
   {
     name: "Enterprise",
-    price: "IDR 10M",
-    modalValue: "Enterprise (IDR 10M / month)",
-    cta: "Contact Sales",
-    featured: false,
-    action: "contact" as const,
-    features: ["Unlimited brands & agency seats", "Dedicated API & custom SLA", "White-label PDF & CSV exports"],
+    price: "10M",
+    desc: "For organizations with complex risk.",
+    features: ["Unlimited keyword groups", "API + media pipelines", "SLA support", "Dedicated analyst support"],
+    highlighted: false,
   },
-] as const
+]
 
-function SentraShieldMark({ className = "h-5 w-5" }: { className?: string }) {
+export default function Page() {
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 12)
+    onScroll()
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => window.removeEventListener("scroll", onScroll)
+  }, [])
+
   return (
-    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path
-        d="M12 2.5L4.5 5.75V11.5C4.5 16.35 7.7 20.85 12 22C16.3 20.85 19.5 16.35 19.5 11.5V5.75L12 2.5Z"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M7.5 12.25H9.75L11 9.5L13 14.75L14.25 12.25H16.5"
-        stroke="currentColor"
-        strokeWidth="1.75"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    <div className="min-h-screen bg-white text-slate-900">
+      {/* ------------------------------------------------------------ */}
+      {/* Navigation                                                   */}
+      {/* ------------------------------------------------------------ */}
+      <header
+        className={cn(
+          "fixed inset-x-0 top-0 z-50 transition-all duration-300",
+          scrolled || mobileMenuOpen
+            ? "border-b border-slate-200/70 bg-white/80 backdrop-blur-xl"
+            : "border-b border-transparent bg-transparent"
+        )}
+      >
+        <nav className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
+          <Link href="/" aria-label="SENTRA home">
+            <SentraLogo inverted={!scrolled && !mobileMenuOpen} />
+          </Link>
+
+          <div className="hidden items-center gap-1 md:flex">
+            {NAV_LINKS.map((l) => (
+              <a
+                key={l.href}
+                href={l.href}
+                className={cn(
+                  "rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+                  scrolled ? "text-slate-600 hover:bg-slate-100 hover:text-slate-900" : "text-white/70 hover:text-white"
+                )}
+              >
+                {l.label}
+              </a>
+            ))}
+          </div>
+
+          <div className="hidden items-center gap-2 md:flex">
+            <a
+              href="#contact"
+              className={cn(
+                "rounded-lg px-3.5 py-2 text-sm font-medium transition-colors",
+                scrolled ? "text-slate-700 hover:text-slate-900" : "text-white/80 hover:text-white"
+              )}
+            >
+              Contact sales
+            </a>
+            <Button asChild className="h-9 rounded-lg bg-brand-600 px-4 text-white shadow-sm hover:bg-brand-700">
+              <Link href="/setup">
+                Try demo <ArrowRight />
+              </Link>
+            </Button>
+          </div>
+
+          <button
+            className={cn(
+              "rounded-lg p-2 md:hidden",
+              scrolled || mobileMenuOpen ? "text-slate-900" : "text-white"
+            )}
+            onClick={() => setMobileMenuOpen((v) => !v)}
+            aria-label="Toggle menu"
+          >
+            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
+        </nav>
+
+        {mobileMenuOpen && (
+          <div className="border-t border-slate-200 bg-white px-6 pb-6 pt-2 md:hidden">
+            <div className="flex flex-col">
+              {NAV_LINKS.map((l) => (
+                <a
+                  key={l.href}
+                  href={l.href}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="border-b border-slate-100 py-3 text-sm font-medium text-slate-700"
+                >
+                  {l.label}
+                </a>
+              ))}
+              <Button asChild className="mt-4 bg-brand-600 text-white hover:bg-brand-700">
+                <Link href="/setup">Try demo</Link>
+              </Button>
+            </div>
+          </div>
+        )}
+      </header>
+
+      {/* ------------------------------------------------------------ */}
+      {/* Hero                                                         */}
+      {/* ------------------------------------------------------------ */}
+      <section className="relative overflow-hidden bg-slate-950 pb-24 pt-32 text-white md:pb-32 md:pt-40">
+        <div className="bg-grid-dark mask-radial pointer-events-none absolute inset-0" />
+        <div className="pointer-events-none absolute -top-40 left-1/2 h-[520px] w-[900px] -translate-x-1/2 rounded-full bg-brand-600/30 blur-[120px]" />
+        <div className="pointer-events-none absolute bottom-0 right-0 h-[300px] w-[500px] rounded-full bg-brand-900/40 blur-[100px]" />
+
+        <div className="relative mx-auto grid max-w-7xl items-center gap-16 px-6 lg:grid-cols-[1.05fr_1fr]">
+          <div className="animate-fade-up">
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 py-1 pl-1 pr-3 text-xs font-medium text-white/80 backdrop-blur">
+              <span className="rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                New
+              </span>
+              IndoBERT engine for Bahasa Indonesia
+            </span>
+
+            <h1 className="mt-6 text-balance text-4xl font-bold leading-[1.08] tracking-tight sm:text-5xl lg:text-6xl">
+              Detect fast.{" "}
+              <span className="bg-gradient-to-r from-brand-300 via-brand-400 to-brand-500 bg-clip-text text-transparent">
+                Respond right.
+              </span>
+            </h1>
+
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-slate-300">
+              SENTRA monitors digital conversations in real time, detects negative sentiment spikes, and guides your team
+              with AI-powered crisis insights — built for the Indonesian market.
+            </p>
+
+            <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+              <Button
+                asChild
+                size="lg"
+                className="h-12 rounded-xl bg-brand-600 px-6 text-base text-white shadow-[0_8px_30px_-6px_rgba(177,1,0,0.7)] hover:bg-brand-500"
+              >
+                <Link href="/setup">
+                  Start free demo <ArrowRight />
+                </Link>
+              </Button>
+              <Button
+                asChild
+                size="lg"
+                variant="outline"
+                className="h-12 rounded-xl border-white/15 bg-white/5 px-6 text-base text-white hover:bg-white/10 hover:text-white"
+              >
+                <a href="#how-it-works">See how it works</a>
+              </Button>
+            </div>
+
+            <dl className="mt-12 grid max-w-lg grid-cols-3 gap-6 border-t border-white/10 pt-8">
+              {[
+                { k: "3", v: "AI engines" },
+                { k: "4", v: "Live platforms" },
+                { k: "< 1 min", v: "Time to insight" },
+              ].map((s) => (
+                <div key={s.v}>
+                  <dt className="text-2xl font-bold tracking-tight text-white">{s.k}</dt>
+                  <dd className="mt-1 text-sm text-slate-400">{s.v}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+
+          {/* Product preview */}
+          <HeroPreview />
+        </div>
+      </section>
+
+      {/* Platforms strip */}
+      <section className="border-b border-slate-100 bg-white py-10">
+        <div className="mx-auto flex max-w-7xl flex-col items-center gap-6 px-6 md:flex-row md:justify-between">
+          <p className="text-sm font-medium text-slate-500">Listening to real conversations on</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-10 gap-y-4">
+            {["youtube", "instagram", "twitter", "google"].map((p) => (
+              <div key={p} className="flex items-center gap-2.5 text-slate-500 transition-colors hover:text-slate-900">
+                <PlatformIcon platform={p} size="md" className="h-5 w-5" />
+                <span className="text-sm font-semibold">
+                  {p === "twitter" ? "X (Twitter)" : p === "google" ? "Google Maps" : p.charAt(0).toUpperCase() + p.slice(1)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* About / pillars                                              */}
+      {/* ------------------------------------------------------------ */}
+      <section id="about" className="py-24">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHeading
+            eyebrow="About SENTRA"
+            title="Your early-warning system for brand reputation"
+            desc="An AI command center that turns noisy public conversations into clear, actionable signals."
+          />
+          <div className="mt-14 grid gap-px overflow-hidden rounded-2xl border border-slate-200 bg-slate-200 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { icon: Radar, title: "Real-time monitoring", desc: "Across social media & review platforms." },
+              { icon: Languages, title: "Local sentiment AI", desc: "Trained on Bahasa Indonesia, slang and dialects." },
+              { icon: BellRing, title: "Instant alerts", desc: "Via WhatsApp, Webhook & Email notifications." },
+              { icon: Sparkles, title: "AI summaries", desc: "Crisis classification and recommendations." },
+            ].map((item) => (
+              <div key={item.title} className="bg-white p-8">
+                <IconBadge icon={item.icon} />
+                <h3 className="mt-5 font-semibold text-slate-900">{item.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-slate-500">{item.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* Problems                                                     */}
+      {/* ------------------------------------------------------------ */}
+      <section className="bg-slate-50 py-24">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHeading
+            eyebrow="The problem"
+            title="Reputation crises move faster than your team"
+            desc="Most brands discover a crisis only after it trends. These are the gaps SENTRA closes."
+          />
+          <div className="mt-14 grid gap-6 md:grid-cols-3">
+            {PROBLEMS.map((p, i) => (
+              <div
+                key={p.title}
+                className="group relative rounded-2xl border border-slate-200 bg-white p-8 transition-all hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-200/60"
+              >
+                <span className="absolute right-6 top-6 font-mono text-xs font-semibold text-slate-300">0{i + 1}</span>
+                <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-100">
+                  <p.icon className="h-5 w-5" />
+                </span>
+                <h3 className="mt-6 text-lg font-semibold text-slate-900">{p.title}</h3>
+                <p className="mt-2 leading-relaxed text-slate-500">{p.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* Features                                                     */}
+      {/* ------------------------------------------------------------ */}
+      <section id="features" className="py-24">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHeading
+            eyebrow="Key features"
+            title="Everything you need to stay ahead of a crisis"
+            desc="From data collection to the final press statement — in one focused workflow."
+          />
+          <div className="mt-14 grid gap-x-10 gap-y-12 sm:grid-cols-2 lg:grid-cols-3">
+            {FEATURES.map((f) => (
+              <div key={f.title} className="flex gap-5">
+                <IconBadge icon={f.icon} />
+                <div>
+                  <h3 className="font-semibold text-slate-900">{f.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-500">{f.desc}</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* How it works                                                 */}
+      {/* ------------------------------------------------------------ */}
+      <section id="how-it-works" className="relative overflow-hidden bg-slate-950 py-24 text-white">
+        <div className="bg-grid-dark mask-radial pointer-events-none absolute inset-0 opacity-60" />
+        <div className="relative mx-auto max-w-7xl px-6">
+          <SectionHeading
+            dark
+            eyebrow="How it works"
+            title="From raw comments to a clear action plan"
+            desc="Three steps. No data science team required."
+          />
+          <div className="mt-16 grid gap-6 md:grid-cols-3">
+            {STEPS.map((s, i) => (
+              <div key={s.title} className="relative rounded-2xl border border-white/10 bg-white/[0.03] p-8 backdrop-blur">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-brand-600 text-white shadow-lg shadow-brand-900/50">
+                    <s.icon className="h-5 w-5" />
+                  </span>
+                  <span className="font-mono text-sm text-white/30">Step {i + 1}</span>
+                </div>
+                <h3 className="mt-6 text-lg font-semibold">{s.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-slate-400">{s.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* Audiences                                                    */}
+      {/* ------------------------------------------------------------ */}
+      <section className="py-24">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHeading eyebrow="Who uses SENTRA" title="Built for teams that own public perception" />
+          <div className="mt-14 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            {AUDIENCES.map((a) => (
+              <div
+                key={a.title}
+                className="rounded-2xl border border-slate-200 p-6 transition-colors hover:border-brand-200 hover:bg-brand-50/30"
+              >
+                <a.icon className="h-6 w-6 text-brand-600" />
+                <h3 className="mt-4 font-semibold text-slate-900">{a.title}</h3>
+                <p className="mt-1.5 text-sm text-slate-500">{a.desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* Pricing                                                      */}
+      {/* ------------------------------------------------------------ */}
+      <section id="pricing" className="bg-slate-50 py-24">
+        <div className="mx-auto max-w-7xl px-6">
+          <SectionHeading
+            eyebrow="Pricing"
+            title="Plans for every scale of risk"
+            desc="Simple monthly pricing in IDR. Start with the demo — no credit card required."
+          />
+          <div className="mx-auto mt-14 grid max-w-6xl items-stretch gap-6 lg:grid-cols-3">
+            {PLANS.map((plan) => (
+              <div
+                key={plan.name}
+                className={cn(
+                  "relative flex flex-col rounded-2xl p-8",
+                  plan.highlighted
+                    ? "bg-slate-950 text-white shadow-2xl shadow-slate-900/20 ring-1 ring-slate-900 lg:-my-4 lg:py-12"
+                    : "border border-slate-200 bg-white"
+                )}
+              >
+                {plan.highlighted && (
+                  <span className="absolute -top-3 left-8 rounded-full bg-brand-600 px-3 py-1 text-xs font-semibold text-white shadow">
+                    Most popular
+                  </span>
+                )}
+                <h3 className={cn("text-lg font-semibold", plan.highlighted ? "text-white" : "text-slate-900")}>
+                  {plan.name}
+                </h3>
+                <p className={cn("mt-1 text-sm", plan.highlighted ? "text-slate-400" : "text-slate-500")}>{plan.desc}</p>
+                <p className="mt-6 flex items-baseline gap-1">
+                  <span className={cn("text-sm font-medium", plan.highlighted ? "text-slate-400" : "text-slate-500")}>IDR</span>
+                  <span className="text-4xl font-bold tracking-tight">{plan.price}</span>
+                  <span className={cn("text-sm", plan.highlighted ? "text-slate-400" : "text-slate-500")}>/month</span>
+                </p>
+                <ul className="mt-8 flex-1 space-y-3.5">
+                  {plan.features.map((f) => (
+                    <li key={f} className="flex items-start gap-3 text-sm">
+                      <span
+                        className={cn(
+                          "mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full",
+                          plan.highlighted ? "bg-brand-600 text-white" : "bg-brand-50 text-brand-600"
+                        )}
+                      >
+                        <Check className="h-3 w-3" strokeWidth={3} />
+                      </span>
+                      <span className={plan.highlighted ? "text-slate-200" : "text-slate-600"}>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+                <Button
+                  asChild
+                  className={cn(
+                    "mt-10 h-11 w-full rounded-xl",
+                    plan.highlighted
+                      ? "bg-brand-600 text-white hover:bg-brand-500"
+                      : "border border-slate-200 bg-white text-slate-900 hover:bg-slate-50"
+                  )}
+                >
+                  <Link href="/setup">Try demo</Link>
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* CTA                                                          */}
+      {/* ------------------------------------------------------------ */}
+      <section id="contact" className="py-24">
+        <div className="mx-auto max-w-7xl px-6">
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-brand-700 via-brand-800 to-brand-950 px-8 py-16 text-center text-white sm:px-16">
+            <div className="bg-grid-dark mask-radial pointer-events-none absolute inset-0" />
+            <div className="relative">
+              <h2 className="mx-auto max-w-2xl text-balance text-3xl font-bold tracking-tight sm:text-4xl">
+                Know about the next crisis before it trends.
+              </h2>
+              <p className="mx-auto mt-4 max-w-xl text-lg text-white/70">
+                Set up your brand in under two minutes and see real sentiment data from your own channels.
+              </p>
+              <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
+                <Button asChild size="lg" className="h-12 rounded-xl bg-white px-6 text-base text-brand-700 hover:bg-white/90">
+                  <Link href="/setup">
+                    Start free demo <ArrowRight />
+                  </Link>
+                </Button>
+                <Button
+                  asChild
+                  size="lg"
+                  variant="outline"
+                  className="h-12 rounded-xl border-white/25 bg-transparent px-6 text-base text-white hover:bg-white/10 hover:text-white"
+                >
+                  <a href="mailto:hello@roxvest.com">Contact sales</a>
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ------------------------------------------------------------ */}
+      {/* Footer                                                       */}
+      {/* ------------------------------------------------------------ */}
+      <footer className="border-t border-slate-200 bg-white">
+        <div className="mx-auto grid max-w-7xl gap-10 px-6 py-14 md:grid-cols-[2fr_1fr_1fr]">
+          <div>
+            <SentraLogo />
+            <p className="mt-4 max-w-sm text-sm leading-relaxed text-slate-500">
+              AI-powered sentiment monitoring and crisis detection for modern Indonesian brands.
+            </p>
+          </div>
+          <FooterCol
+            title="Product"
+            links={[
+              { href: "#features", label: "Features" },
+              { href: "#pricing", label: "Pricing" },
+              { href: "/setup", label: "Try demo" },
+            ]}
+          />
+          <FooterCol
+            title="Company"
+            links={[
+              { href: "#about", label: "About" },
+              { href: "#contact", label: "Contact" },
+            ]}
+          />
+        </div>
+        <div className="border-t border-slate-100">
+          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-2 px-6 py-6 text-sm text-slate-400 sm:flex-row">
+            <p>&copy; {new Date().getFullYear()} SENTRA. All rights reserved.</p>
+            <p>Made in Indonesia 🇮🇩</p>
+          </div>
+        </div>
+      </footer>
+    </div>
   )
 }
 
-export default function Page() {
-  const router = useRouter()
-  const gradUid = useId().replace(/:/g, "")
-  const heroSpikeGradId = `heroSpikeGrad-${gradUid}`
+/* ------------------------------------------------------------------ */
+/* Sub-components                                                     */
+/* ------------------------------------------------------------------ */
 
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
-  const [mobileMenuClosing, setMobileMenuClosing] = useState(false)
-  const [contactModalOpen, setContactModalOpen] = useState(false)
-  const [selectedPlan, setSelectedPlan] = useState("Pro (IDR 5M / month)")
-  const mobileMenuRef = useRef<HTMLDivElement>(null)
-
-  const openContactModal = (plan = "Pro (IDR 5M / month)") => {
-    setSelectedPlan(plan)
-    setContactModalOpen(true)
-  }
-
-  const closeMobileMenu = () => {
-    if (!mobileMenuOpen) return
-    if (!mobileMenuRef.current || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setMobileMenuOpen(false)
-      setMobileMenuClosing(false)
-      return
-    }
-    setMobileMenuClosing(true)
-    window.setTimeout(() => {
-      setMobileMenuOpen(false)
-      setMobileMenuClosing(false)
-    }, 200)
-  }
-
-  const toggleMobileMenu = () => {
-    if (mobileMenuOpen) {
-      closeMobileMenu()
-    } else {
-      setMobileMenuClosing(false)
-      setMobileMenuOpen(true)
-    }
-  }
-
-  useEffect(() => {
-    const onResize = () => {
-      if (window.innerWidth >= 768 && mobileMenuOpen) {
-        setMobileMenuOpen(false)
-        setMobileMenuClosing(false)
-      }
-    }
-    window.addEventListener("resize", onResize)
-    return () => window.removeEventListener("resize", onResize)
-  }, [mobileMenuOpen])
-
-  const heroDelay = (ms: number): CSSProperties => ({ "--pop-delay": `${ms}ms` }) as CSSProperties
-
+function SectionHeading({
+  eyebrow,
+  title,
+  desc,
+  dark = false,
+}: {
+  eyebrow: string
+  title: string
+  desc?: string
+  dark?: boolean
+}) {
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8FAFC] text-[#0F172A] antialiased selection:bg-[#FEF2F2] selection:text-[#B10100] dark:bg-[#0B0F17] dark:text-[#F8FAFC]">
-      {/* 1. Sticky Glassmorphic Navbar (64px) */}
-      <header className="sticky top-0 z-40 border-b border-[#E2E8F0] bg-white/85 backdrop-blur-md dark:border-[#1E293B] dark:bg-[#111827]/85">
-        <div className="mx-auto flex h-16 max-w-[1280px] items-center justify-between gap-4 px-6 sm:px-8">
-          {/* Left: Logo */}
-          <a href="#top" className="flex items-center gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[#B10100] text-white shadow-sm">
-              <SentraShieldMark />
-            </div>
-            <div className="flex items-center gap-2">
-              <span className="text-base font-semibold tracking-tight text-[#0F172A] dark:text-[#F8FAFC]">SENTRA</span>
-              <span className="rounded-full border border-[#E2E8F0] bg-[#F1F5F9] px-2.5 py-0.5 text-[11px] font-semibold text-[#38485D] dark:border-[#334155] dark:bg-[#1E293B] dark:text-[#94A3B8]">
-                by Roxvest
+    <div className="mx-auto max-w-2xl text-center">
+      <span className={cn("eyebrow", dark && "text-brand-400")}>{eyebrow}</span>
+      <h2
+        className={cn(
+          "mt-3 text-balance text-3xl font-bold tracking-tight sm:text-4xl",
+          dark ? "text-white" : "text-slate-900"
+        )}
+      >
+        {title}
+      </h2>
+      {desc && <p className={cn("mt-4 text-lg", dark ? "text-slate-400" : "text-slate-500")}>{desc}</p>}
+    </div>
+  )
+}
+
+function IconBadge({ icon: Icon }: { icon: React.ComponentType<{ className?: string }> }) {
+  return (
+    <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-brand-600 shadow-sm">
+      <Icon className="h-5 w-5" />
+    </span>
+  )
+}
+
+function FooterCol({ title, links }: { title: string; links: { href: string; label: string }[] }) {
+  return (
+    <div>
+      <h4 className="text-sm font-semibold text-slate-900">{title}</h4>
+      <ul className="mt-4 space-y-2.5">
+        {links.map((l) => (
+          <li key={l.label}>
+            <a href={l.href} className="text-sm text-slate-500 transition-colors hover:text-slate-900">
+              {l.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function HeroPreview() {
+  return (
+    <div className="relative animate-fade-up [animation-delay:120ms]">
+      <div className="absolute -inset-4 rounded-[28px] bg-gradient-to-b from-white/10 to-transparent blur-2xl" />
+      <div className="relative overflow-hidden rounded-2xl border border-white/10 bg-slate-900/80 shadow-2xl backdrop-blur">
+        {/* window chrome */}
+        <div className="flex items-center gap-2 border-b border-white/5 px-4 py-3">
+          <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
+          <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
+          <span className="h-2.5 w-2.5 rounded-full bg-white/15" />
+          <span className="ml-3 rounded-md bg-white/5 px-2.5 py-0.5 font-mono text-[11px] text-white/40">
+            sentra.app/dashboard
+          </span>
+        </div>
+
+        <div className="space-y-4 p-5">
+          <div className="grid grid-cols-3 gap-3">
+            {[
+              { label: "Alert level", value: "High", tone: "text-brand-400" },
+              { label: "Mentions", value: "1,248", tone: "text-white" },
+              { label: "Sentiment", value: "−42%", tone: "text-brand-400" },
+            ].map((k) => (
+              <div key={k.label} className="rounded-xl border border-white/5 bg-white/[0.03] p-3">
+                <p className="text-[11px] text-white/40">{k.label}</p>
+                <p className={cn("mt-1 text-lg font-semibold tabular", k.tone)}>{k.value}</p>
+              </div>
+            ))}
+          </div>
+
+          <div className="rounded-xl border border-white/5 bg-white/[0.03] p-4">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-white/60">Negative sentiment · last 24h</p>
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-600/20 px-2 py-0.5 text-[10px] font-semibold text-brand-300">
+                <TrendingDown className="h-3 w-3 rotate-180" /> Spike
               </span>
             </div>
-          </a>
-
-          {/* Center: Nav Links */}
-          <nav aria-label="Primary" className="hidden items-center gap-6 md:flex">
-            <a
-              href="#features"
-              className="text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
-            >
-              Features
-            </a>
-            <a
-              href="#how-it-works"
-              className="text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
-            >
-              How It Works
-            </a>
-            <a
-              href="#use-cases"
-              className="text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
-            >
-              Use Cases
-            </a>
-            <a
-              href="#pricing"
-              className="text-[13px] font-medium text-[#64748B] transition-colors hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:text-[#F8FAFC]"
-            >
-              Pricing
-            </a>
-          </nav>
-
-          {/* Right: Theme Toggle, Dashboard Link, Start Free Setup CTA */}
-          <div className="flex items-center gap-2">
-            <ThemeToggle className="h-9 w-9 border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:border-[#1E293B] dark:bg-[#111827] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F8FAFC]" />
-
-            <Link
-              href="/dashboard"
-              className="hidden rounded-lg px-3 py-2 text-[13px] font-medium text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A] dark:text-[#94A3B8] dark:hover:bg-[#1E293B] dark:hover:text-[#F8FAFC] sm:inline-flex"
-            >
-              Dashboard
-            </Link>
-
-            <Link
-              href="/setup"
-              className="hidden items-center justify-center rounded-lg bg-[#B10100] px-4 py-2 text-[13px] font-medium text-white transition-colors hover:bg-[#510100] dark:bg-[#C81E1E] dark:hover:bg-[#A81616] md:inline-flex"
-            >
-              Start Free Setup
-            </Link>
-
-            <button
-              type="button"
-              onClick={toggleMobileMenu}
-              aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-              aria-expanded={mobileMenuOpen}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#E2E8F0] bg-white text-[#0F172A] dark:border-[#1E293B] dark:bg-[#111827] dark:text-[#F8FAFC] md:hidden"
-            >
-              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
-            </button>
+            <svg viewBox="0 0 320 90" className="mt-3 h-24 w-full" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="heroArea" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="0%" stopColor="#DB2B2B" stopOpacity="0.45" />
+                  <stop offset="100%" stopColor="#DB2B2B" stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M0 72 L30 68 L60 70 L90 62 L120 66 L150 58 L180 60 L210 44 L240 30 L270 18 L300 22 L320 12 L320 90 L0 90 Z"
+                fill="url(#heroArea)"
+              />
+              <path
+                d="M0 72 L30 68 L60 70 L90 62 L120 66 L150 58 L180 60 L210 44 L240 30 L270 18 L300 22 L320 12"
+                fill="none"
+                stroke="#F35F5F"
+                strokeWidth="2"
+                strokeLinejoin="round"
+              />
+              <circle cx="320" cy="12" r="4" fill="#F35F5F" />
+            </svg>
           </div>
-        </div>
 
-        {/* Mobile Menu */}
-        <div
-          ref={mobileMenuRef}
-          hidden={!mobileMenuOpen}
-          data-closing={mobileMenuClosing ? "" : undefined}
-          className="sentra-mobile-menu border-t border-[#E2E8F0] bg-white px-6 py-4 shadow-lg dark:border-[#1E293B] dark:bg-[#111827] md:hidden"
-        >
-          <div className="flex flex-col gap-2.5">
-            <a href="#features" onClick={closeMobileMenu} className="py-1.5 text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]">
-              Features
-            </a>
-            <a href="#how-it-works" onClick={closeMobileMenu} className="py-1.5 text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]">
-              How It Works
-            </a>
-            <a href="#use-cases" onClick={closeMobileMenu} className="py-1.5 text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]">
-              Use Cases
-            </a>
-            <a href="#pricing" onClick={closeMobileMenu} className="py-1.5 text-sm font-medium text-[#0F172A] dark:text-[#F8FAFC]">
-              Pricing
-            </a>
-            <div className="grid grid-cols-2 gap-2.5 pt-2">
-              <Link
-                href="/dashboard"
-                onClick={closeMobileMenu}
-                className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-center text-xs font-semibold text-[#0F172A] dark:border-[#334155] dark:bg-[#0B0F17] dark:text-[#F8FAFC]"
-              >
-                Dashboard
-              </Link>
-              <Link
-                href="/setup"
-                onClick={closeMobileMenu}
-                className="rounded-lg bg-[#B10100] px-3 py-2 text-center text-xs font-semibold text-white"
-              >
-                Start Free Setup
-              </Link>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      <main id="top" className="flex-1">
-        {/* 2. Hero Section (2-Column 6:6 Split) */}
-        <section
-          aria-label="Hero"
-          className="mx-auto grid max-w-[1280px] grid-cols-1 items-center gap-8 px-6 py-12 sm:px-8 lg:grid-cols-12 lg:py-16"
-        >
-          {/* Left Column (6 cols) */}
-          <div className="flex flex-col items-start gap-5 lg:col-span-6">
-            <span
-              style={heroDelay(0)}
-              className="sentra-hero-pop inline-flex items-center gap-1.5 rounded-full border border-[#FFDAD4] bg-[#FEF2F2] px-3 py-1 text-xs font-medium text-[#B10100] dark:border-red-900 dark:bg-red-950/60 dark:text-red-300"
-            >
-              Built for Bahasa Indonesia Slang &amp; Sarcasm
-            </span>
-
-            <h1
-              style={heroDelay(80)}
-              className="sentra-hero-pop text-balance text-[30px] font-bold leading-[36px] tracking-[-0.03em] text-[#0F172A] dark:text-[#F8FAFC] sm:text-[36px] sm:leading-[42px]"
-            >
-              Detect PR Crises Before They Go Viral.
-            </h1>
-
-            <p
-              style={heroDelay(150)}
-              className="sentra-hero-pop max-w-xl text-pretty text-sm leading-[21px] text-[#64748B] dark:text-[#94A3B8]"
-            >
-              Real-time sentiment intelligence across YouTube, Google Maps, Instagram, and X. Catch negative complaint
-              spikes early, classify root causes with Hybrid SVM+LLM, and deploy AI-drafted PR responses before
-              escalation.
+          <div className="rounded-xl border border-brand-500/20 bg-brand-600/10 p-4">
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-brand-300">
+              <Sparkles className="h-3.5 w-3.5" /> AI recommendation
             </p>
-
-            {/* Dual CTAs */}
-            <div style={heroDelay(220)} className="sentra-hero-pop flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => router.push("/setup")}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#B10100] px-5 py-3 text-[13px] font-medium text-white shadow-sm transition-colors hover:bg-[#510100] dark:bg-[#C81E1E] dark:hover:bg-[#A81616]"
-              >
-                <span>Launch Brand Monitor</span>
-                <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openContactModal()}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-5 py-3 text-[13px] font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC] dark:hover:bg-[#1E293B]"
-              >
-                <Play className="h-4 w-4 text-[#B10100] dark:text-red-400" aria-hidden="true" />
-                <span>Watch Demo</span>
-              </button>
-            </div>
-
-            {/* Live Sources Trust Micro-Badges */}
-            <div style={heroDelay(290)} className="sentra-hero-pop flex flex-wrap items-center gap-3 pt-2">
-              <span className="text-xs font-medium text-[#64748B] dark:text-[#94A3B8]">Live Sources:</span>
-              {(["youtube", "google", "instagram", "x"] as const).map((plat, idx) => (
-                <div key={plat} className="inline-flex items-center gap-3">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0F172A] dark:text-[#F8FAFC]">
-                    <PlatformIcon platform={plat} />
-                    <span>
-                      {plat === "youtube"
-                        ? "YouTube"
-                        : plat === "google"
-                        ? "Google Maps"
-                        : plat === "instagram"
-                        ? "Instagram"
-                        : "X"}
-                    </span>
-                  </div>
-                  {idx < 3 && <span className="text-[#CBD5E1] dark:text-[#334155]">•</span>}
-                </div>
-              ))}
-            </div>
+            <p className="mt-2 text-sm leading-relaxed text-white/80">
+              Negative spike detected around the product launch. Recommend an official statement from the PR team
+              within 2 hours.
+            </p>
           </div>
-
-          {/* Right Column (6 cols): Dark-Slate Dashboard Preview Card */}
-          <div style={heroDelay(160)} className="sentra-hero-pop relative lg:col-span-6">
-            <div className="sentra-card-pop flex flex-col gap-4 rounded-[18px] border border-[#1E293B] bg-[#111827] p-6 text-[#F8FAFC] shadow-xl">
-              {/* Mockup Top Bar */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#E23121]" />
-                  <span className="text-[13px] font-semibold text-[#F8FAFC]">Negative Spike Trend</span>
-                  <span className="rounded-full bg-[#1E293B] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[#FFDAD4] tabular-nums">
-                    +310%
-                  </span>
-                </div>
-                <span className="rounded-full border border-[#1E293B] bg-[#1E293B] px-3 py-0.5 font-mono text-[11px] font-medium text-[#10B981] tabular-nums">
-                  Health Score: 78/100
-                </span>
-              </div>
-
-              {/* Crimson Gradient Area Chart with Glowing Peak Beacon Dot */}
-              <div className="w-full">
-                <svg
-                  viewBox="0 0 520 190"
-                  className="h-auto w-full overflow-visible"
-                  role="img"
-                  aria-label="Negative spike detection chart"
-                >
-                  <defs>
-                    <linearGradient id={heroSpikeGradId} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#E23121" stopOpacity="0.45" />
-                      <stop offset="100%" stopColor="#E23121" stopOpacity="0.0" />
-                    </linearGradient>
-                  </defs>
-                  <g stroke="#1E293B" strokeDasharray="4 4" strokeWidth="1">
-                    <line x1="10" y1="30" x2="510" y2="30" />
-                    <line x1="10" y1="80" x2="510" y2="80" />
-                    <line x1="10" y1="130" x2="510" y2="130" />
-                    <line x1="10" y1="170" x2="510" y2="170" />
-                  </g>
-                  <path
-                    d="M15 152 C70 148, 120 146, 170 140 C220 134, 260 124, 305 112 C345 100, 380 42, 415 36 C450 32, 480 68, 505 78 L505 170 L15 170 Z"
-                    fill={`url(#${heroSpikeGradId})`}
-                  />
-                  <path
-                    d="M15 152 C70 148, 120 146, 170 140 C220 134, 260 124, 305 112 C345 100, 380 42, 415 36 C450 32, 480 68, 505 78"
-                    fill="none"
-                    stroke="#E23121"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                  />
-                  <circle cx="415" cy="36" r="11" fill="#E23121" fillOpacity="0.24" />
-                  <circle cx="415" cy="36" r="5" fill="#E23121" stroke="#FFFFFF" strokeWidth="2" />
-                </svg>
-              </div>
-
-              {/* Floating AI PR Alert Detected Card */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-[#1E293B] bg-[#0B0F17] p-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#1E293B] text-[#E23121]">
-                    <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <div className="flex flex-col gap-0.5">
-                    <span className="text-[13px] font-semibold text-[#F8FAFC]">AI PR Alert Detected</span>
-                    <span className="text-xs text-[#94A3B8]">Service &amp; CS spike on Google Maps • Reply ready</span>
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-full bg-[#1E293B] px-2.5 py-1 font-mono text-[11px] font-medium text-[#FFDAD4]">
-                  HYBRID AI
-                </span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* 3. Problem vs Solution 3-Column Bento Strip + Closed-Loop Flow */}
-        <section
-          id="how-it-works"
-          aria-label="Problem versus Solution"
-          className="mx-auto flex max-w-[1280px] flex-col gap-5 px-6 py-8 sm:px-8"
-        >
-          <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-3">
-            <Reveal delay={0}>
-              <article className="sentra-card-pop flex h-full flex-col gap-2.5 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#FEF2F2] text-[#991B1B] dark:bg-red-950/60 dark:text-red-300">
-                  <Clock className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <h2 className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Too Late to Respond</h2>
-                <p className="text-[13px] leading-[19px] text-[#64748B] dark:text-[#94A3B8]">
-                  Manual social media checks miss early complaint clusters until they trend across X and TikTok.
-                </p>
-              </article>
-            </Reveal>
-
-            <Reveal delay={90}>
-              <article className="sentra-card-pop flex h-full flex-col gap-2.5 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#FFFBEB] text-[#92400E] dark:bg-amber-950/60 dark:text-amber-300">
-                  <Eye className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <h2 className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Hidden Rising Complaints</h2>
-                <p className="text-[13px] leading-[19px] text-[#64748B] dark:text-[#94A3B8]">
-                  Generic English NLP tools misread Bahasa Indonesia slang, sarcasm, and local outlet reviews.
-                </p>
-              </article>
-            </Reveal>
-
-            <Reveal delay={180}>
-              <article className="sentra-card-pop flex h-full flex-col gap-2.5 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-                <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#FEF2F2] text-[#B10100] dark:bg-red-950/60 dark:text-red-300">
-                  <MessageCircle className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <h2 className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">Escalated Miscommunication</h2>
-                <p className="text-[13px] leading-[19px] text-[#64748B] dark:text-[#94A3B8]">
-                  Without a closed-loop tracker, PR teams never measure whether operational fixes reduced negative
-                  sentiment.
-                </p>
-              </article>
-            </Reveal>
-          </div>
-
-          {/* Closed-Loop Solution Flow */}
-          <Reveal delay={100}>
-            <div className="flex flex-wrap items-center justify-between gap-4 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="rounded-full bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[#B10100] dark:bg-red-950/60 dark:text-red-300">
-                  SENTRA CLOSED-LOOP
-                </span>
-                <span className="text-[13px] font-semibold text-[#0F172A] dark:text-[#F8FAFC]">
-                  End-to-end PR crisis resolution
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="rounded-full bg-[#F1F5F9] px-3 py-1 text-[13px] font-semibold text-[#0F172A] dark:bg-[#1E293B] dark:text-[#F8FAFC]">
-                  1. Monitor
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
-                <span className="rounded-full bg-[#F1F5F9] px-3 py-1 text-[13px] font-semibold text-[#0F172A] dark:bg-[#1E293B] dark:text-[#F8FAFC]">
-                  2. Detect
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
-                <span className="rounded-full bg-[#FEF2F2] px-3 py-1 text-[13px] font-semibold text-[#B10100] dark:bg-red-950/60 dark:text-red-300">
-                  3. Act
-                </span>
-                <ArrowRight className="h-4 w-4 text-[#64748B]" aria-hidden="true" />
-                <span className="rounded-full bg-[#ECFDF5] px-3 py-1 text-[13px] font-semibold text-[#065F46] dark:bg-emerald-950/60 dark:text-emerald-300">
-                  4. Measure
-                </span>
-              </div>
-            </div>
-          </Reveal>
-        </section>
-
-        {/* 4. 6-Card Bento Features Grid */}
-        <section
-          id="features"
-          aria-label="Platform features"
-          className="mx-auto flex max-w-[1280px] flex-col gap-5 px-6 py-8 sm:px-8"
-        >
-          <Reveal>
-            <header className="flex flex-col gap-1">
-              <h2 className="text-2xl font-bold tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC]">
-                Built for High-Signal Brand Intelligence
-              </h2>
-              <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">
-                Six core capabilities engineered for Indonesian customer feedback and rapid PR response.
-              </p>
-            </header>
-          </Reveal>
-
-          <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 lg:grid-cols-3">
-            {FEATURES.map((feat, idx) => (
-              <Reveal key={feat.title} delay={idx * 70}>
-                <article className="sentra-card-pop flex h-full flex-col gap-2 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-                  <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{feat.title}</h3>
-                  <p className="text-[13px] leading-[19px] text-[#64748B] dark:text-[#94A3B8]">{feat.description}</p>
-                </article>
-              </Reveal>
-            ))}
-          </div>
-        </section>
-
-        {/* 5. Target Users Row (4 Cards) */}
-        <section
-          id="use-cases"
-          aria-label="Target users"
-          className="mx-auto flex max-w-[1280px] flex-col gap-5 px-6 py-8 sm:px-8"
-        >
-          <Reveal>
-            <h2 className="text-2xl font-bold tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC]">
-              Who Runs on SENTRA
-            </h2>
-          </Reveal>
-
-          <div className="grid grid-cols-1 items-stretch gap-5 md:grid-cols-2 lg:grid-cols-4">
-            {TARGET_USERS.map((item, idx) => (
-              <Reveal key={item.title} delay={idx * 80}>
-                <article className="sentra-card-pop flex h-full flex-col gap-1.5 rounded-[14px] border border-[#E2E8F0] bg-white p-5 shadow-sm dark:border-[#1E293B] dark:bg-[#111827]">
-                  <h3 className="text-sm font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{item.title}</h3>
-                  <p className="text-[13px] leading-[19px] text-[#64748B] dark:text-[#94A3B8]">{item.description}</p>
-                </article>
-              </Reveal>
-            ))}
-          </div>
-        </section>
-
-        {/* 6. Pricing Section (3 Clean Cards) */}
-        <section
-          id="pricing"
-          aria-label="Pricing plans"
-          className="mx-auto flex max-w-[1280px] flex-col gap-6 px-6 py-12 sm:px-8"
-        >
-          <Reveal>
-            <header className="flex flex-col items-center gap-1 text-center">
-              <h2 className="text-2xl font-bold tracking-[-0.02em] text-[#0F172A] dark:text-[#F8FAFC]">
-                Transparent IDR Pricing
-              </h2>
-              <p className="text-sm text-[#64748B] dark:text-[#94A3B8]">
-                Start monitoring real customer sentiment in minutes.
-              </p>
-            </header>
-          </Reveal>
-
-          <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-3">
-            {PRICING.map((plan, idx) => (
-              <Reveal key={plan.name} delay={idx * 90}>
-                <article
-                  className={`sentra-card-pop flex h-full flex-col justify-between gap-6 rounded-[14px] border border-[#E2E8F0] bg-white p-6 dark:border-[#1E293B] dark:bg-[#111827] ${
-                    plan.featured ? "border-t-4 border-t-[#B10100] shadow-md dark:border-t-[#E23121]" : "shadow-sm"
-                  }`}
-                >
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-base font-semibold text-[#0F172A] dark:text-[#F8FAFC]">{plan.name}</h3>
-                      {plan.featured && (
-                        <span className="rounded-full bg-[#FEF2F2] px-2.5 py-0.5 text-[11px] font-semibold text-[#B10100] dark:bg-red-950/60 dark:text-red-300">
-                          Most Popular
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-2xl font-bold text-[#0F172A] tabular-nums dark:text-[#F8FAFC]">
-                        {plan.price}
-                      </span>
-                      <span className="text-[13px] text-[#64748B] dark:text-[#94A3B8]">/mo</span>
-                    </div>
-
-                    <ul className="flex flex-col gap-2.5 pt-2">
-                      {plan.features.map((feat) => (
-                        <li
-                          key={feat}
-                          className="flex items-center gap-2 text-[13px] text-[#0F172A] dark:text-[#F8FAFC]"
-                        >
-                          <Check className="h-4 w-4 shrink-0 text-[#10B981]" aria-hidden="true" />
-                          <span>{feat}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      plan.action === "contact" ? openContactModal(plan.modalValue) : router.push("/setup")
-                    }
-                    className={
-                      plan.featured
-                        ? "w-full rounded-lg bg-[#B10100] px-4 py-2.5 text-center text-[13px] font-medium text-white transition-colors hover:bg-[#510100] dark:bg-[#C81E1E] dark:hover:bg-[#A81616]"
-                        : "w-full rounded-lg border border-[#E2E8F0] bg-white px-4 py-2.5 text-center text-[13px] font-medium text-[#0F172A] transition-colors hover:bg-[#F1F5F9] dark:border-[#334155] dark:bg-[#111827] dark:text-[#F8FAFC] dark:hover:bg-[#1E293B]"
-                    }
-                  >
-                    {plan.cta}
-                  </button>
-                </article>
-              </Reveal>
-            ))}
-          </div>
-        </section>
-      </main>
-
-      {/* 7. Clean Dark Footer */}
-      <footer className="border-t border-[#1E293B] bg-[#0B0F17] px-6 py-6 text-[#F8FAFC] sm:px-8">
-        <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#B10100] text-white">
-              <SentraShieldMark className="h-4 w-4" />
-            </div>
-            <span className="text-sm font-semibold text-[#F8FAFC]">SENTRA by Roxvest</span>
-          </div>
-
-          <nav aria-label="Footer" className="flex flex-wrap items-center gap-5">
-            <a href="#features" className="text-xs font-medium text-[#94A3B8] transition-colors hover:text-[#F8FAFC]">
-              Features
-            </a>
-            <a
-              href="#how-it-works"
-              className="text-xs font-medium text-[#94A3B8] transition-colors hover:text-[#F8FAFC]"
-            >
-              How It Works
-            </a>
-            <a href="#pricing" className="text-xs font-medium text-[#94A3B8] transition-colors hover:text-[#F8FAFC]">
-              Pricing
-            </a>
-            <button
-              type="button"
-              onClick={() => openContactModal()}
-              className="text-xs font-medium text-[#94A3B8] transition-colors hover:text-[#F8FAFC]"
-            >
-              Contact
-            </button>
-          </nav>
-
-          <span className="text-xs text-[#94A3B8]">&copy; 2026 SENTRA by Roxvest</span>
         </div>
-      </footer>
+      </div>
 
-      <ContactModal open={contactModalOpen} defaultPlan={selectedPlan} onClose={() => setContactModalOpen(false)} />
+      {/* floating alert */}
+      <div className="absolute -bottom-6 -left-6 hidden w-64 rounded-xl border border-slate-200 bg-white p-3.5 text-slate-900 shadow-2xl sm:block">
+        <div className="flex items-start gap-3">
+          <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+            <BellRing className="h-4 w-4" />
+          </span>
+          <div>
+            <p className="text-xs font-semibold">Crisis alert sent</p>
+            <p className="mt-0.5 text-[11px] leading-snug text-slate-500">
+              Negative ratio crossed 25% on Instagram · WhatsApp
+            </p>
+          </div>
+        </div>
+      </div>
     </div>
   )
 }

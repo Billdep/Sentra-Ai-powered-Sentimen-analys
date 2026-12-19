@@ -1,24 +1,18 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
-import { Inter, JetBrains_Mono } from "next/font/google"
+import { GeistSans } from "geist/font/sans"
+import { GeistMono } from "geist/font/mono"
 import "./globals.css"
 import { ThemeProvider } from "next-themes"
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["500"],
-  variable: "--font-jetbrains-mono",
-})
-
 export const metadata: Metadata = {
-  title: "SENTRA by Roxvest — AI Sentiment Analysis & PR Crisis Management",
+  title: "SENTRA — AI-Powered Sentiment & Crisis Detection",
   description:
-    "Real-time sentiment intelligence across YouTube, Google Maps, Instagram, and X. Catch negative complaint spikes early and deploy AI-drafted PR responses.",
+    "SENTRA monitors digital conversations in real-time, detects sentiment spikes, and guides your team with AI-powered insights.",
 }
 
 export const viewport: Viewport = {
-  colorScheme: "light dark",
+  themeColor: "#B10100",
 }
 
 export default function RootLayout({
@@ -27,9 +21,10 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className={`${inter.className} antialiased`}>
-        <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <html lang="id" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable}`}>
+      <body className="font-sans">
+        {/* App UI is designed for light mode; force it to avoid half-dark components */}
+        <ThemeProvider attribute="class" forcedTheme="light" defaultTheme="light" disableTransitionOnChange>
           {children}
         </ThemeProvider>
       </body>
