@@ -37,6 +37,7 @@ import {
   MessagesSquare,
   BarChart3,
   Menu,
+  CheckSquare,
 } from "lucide-react"
 import {
   ResponsiveContainer,
@@ -73,6 +74,7 @@ import {
   SentraAiSummary,
   SentraCrisisHistory,
   SentraActiveCrisisFeed,
+  SentraAskAiWorkspace,
 } from "@/components/dashboard"
 
 import type {
@@ -123,6 +125,7 @@ const SIDEBAR_ITEMS = [
   { id: "dashboard", label: "Overview", icon: LayoutDashboard, desc: "Ringkasan sentimen dan krisis aktif brand Anda." },
   { id: "spike", label: "Spike Monitor", icon: TrendingUp, desc: "Pemantauan lonjakan sentimen negatif antar sesi dan eskalasi klaster isu." },
   { id: "sentiment", label: "Sentiment Trends", icon: MessageCircle, desc: "Tren historis, perbandingan platform, dan penelusuran komentar nyata." },
+  { id: "action-plans", label: "Action Plans & Ask AI", icon: Sparkles, desc: "Asisten AI Ask SENTRA dan pelacak checklist perbaikan reputasi brand." },
   { id: "history", label: "Alert History", icon: History, desc: "Status resolusi krisis, log alert otomatis, dan audit penarikan data." },
   { id: "reports", label: "Crisis Reports", icon: FileText, desc: "Ringkasan eksekutif AI, draf tanggapan resmi, dan strategi PR." },
   { id: "settings", label: "Settings", icon: Settings, desc: "Engine klasifikasi, notifikasi krisis otomatis, dan profil brand." },
@@ -165,6 +168,7 @@ export default function Dashboard() {
   const [prSource, setPrSource] = useState<string | null>(null)
   const [prCopied, setPrCopied] = useState(false)
   const [loadingPr, setLoadingPr] = useState(false)
+  const [askPrompt, setAskPrompt] = useState<string | null>(null)
 
   // Sentiment Trends / Comments Explorer filters
   const [commentSentimentFilter, setCommentSentimentFilter] = useState<string>("all")
@@ -917,6 +921,7 @@ export default function Dashboard() {
                 distribution={data.distribution_by_sentiment}
                 crisisFeed={data.active_crisis_feed}
                 platformBreakdown={data.platform_breakdown}
+                healthScore={data.health_score}
               />
 
               <SentraAiSummary aiSummary={data.ai_summary} onGetPrRecommendation={handleGetPrRecommendation} />
@@ -1343,6 +1348,26 @@ export default function Dashboard() {
               />
               <SentraAiSummary aiSummary={data.ai_summary} onGetPrRecommendation={handleGetPrRecommendation} />
               <SentraCrisisHistory items={data.crisis_history} onUpdateCrisis={handleUpdateCrisis} />
+            </div>
+          )}
+
+          {/* ===================== TAB: ACTION PLANS & ASK SENTRA AI ===================== */}
+          {activeTab === "action-plans" && data && brandData && (
+            <div className="space-y-6">
+              <PageHeader title={activeItem.label} description={activeItem.desc} />
+              <SentraAskAiWorkspace
+                brandName={brandData.name}
+                brandIndustry={brandData.industry}
+                data={data}
+                runsCount={historyRuns.length}
+                previousNegativeCount={prevRun ? prevRun.negative : null}
+                initialPrompt={askPrompt}
+                onClearInitialPrompt={() => setAskPrompt(null)}
+                onReAnalyze={() => {
+                  setActiveTab("dashboard")
+                  void handleRefresh()
+                }}
+              />
             </div>
           )}
 
